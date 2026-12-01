@@ -1,18 +1,13 @@
 <?php
 
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\BookController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DendaController;
-use App\Http\Controllers\EbookController;
-use App\Http\Controllers\EksemplarController;
 use App\Http\Controllers\KatalogController;
+use App\Http\Controllers\KoleksiController;
 use App\Http\Controllers\MasterController;
-use App\Http\Controllers\MemberController;
-use App\Http\Controllers\PeminjamanController;
-use App\Http\Controllers\PengembalianController;
+use App\Http\Controllers\PenggunaController;
 use App\Http\Controllers\ProfilController;
-use App\Http\Controllers\UserController;
+use App\Http\Controllers\TransaksiController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -29,7 +24,7 @@ Route::middleware('auth')->group(function () {
     // Semua peran
     Route::get('/katalog', [KatalogController::class, 'index'])->name('katalog.index');
     Route::get('/katalog/{book}', [KatalogController::class, 'show'])->name('katalog.show');
-    Route::get('/ebook/{ebook}/unduh', [EbookController::class, 'download'])->name('ebooks.download');
+    Route::get('/ebook/{ebook}/unduh', [KatalogController::class, 'unduh'])->name('ebooks.download');
 
     // Anggota
     Route::get('/profil', [ProfilController::class, 'index'])->middleware('role:anggota')->name('profil.index');
@@ -38,29 +33,39 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:admin,petugas')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-        Route::resource('members', MemberController::class)->only(['index', 'store', 'update', 'destroy']);
-        Route::resource('books', BookController::class)->except('show');
-        Route::resource('eksemplar', EksemplarController::class)->only(['index', 'store', 'update', 'destroy'])
-            ->parameters(['eksemplar' => 'eksemplar']);
-        Route::resource('ebooks', EbookController::class)->only(['index', 'store', 'destroy']);
+        // Pengguna: tab pengguna (admin) + anggota
+        Route::get('/pengguna', [PenggunaController::class, 'index'])->name('pengguna');
+        Route::post('/pengguna/anggota', [PenggunaController::class, 'storeAnggota'])->name('pengguna.anggota.store');
+        Route::put('/pengguna/anggota/{member}', [PenggunaController::class, 'updateAnggota'])->name('pengguna.anggota.update');
+        Route::delete('/pengguna/anggota/{member}', [PenggunaController::class, 'destroyAnggota'])->name('pengguna.anggota.destroy');
 
-        Route::resource('peminjaman', PeminjamanController::class)->only(['index', 'create', 'store', 'show'])
-            ->parameters(['peminjaman' => 'peminjaman']);
-        Route::resource('pengembalian', PengembalianController::class)->only(['index', 'create', 'store', 'show'])
-            ->parameters(['pengembalian' => 'pengembalian']);
-        Route::get('/denda', [DendaController::class, 'index'])->name('denda.index');
-        Route::post('/denda/{denda}/bayar', [DendaController::class, 'bayar'])->name('denda.bayar');
+        // Koleksi: buku, eksemplar, e-book
+        Route::get('/koleksi', [KoleksiController::class, 'index'])->name('koleksi');
+        Route::prefix('/koleksi/{tab}')->whereIn('tab', ['buku', 'eksemplar', 'ebook'])->group(function () {
+            Route::post('/', [KoleksiController::class, 'store'])->name('koleksi.store');
+            Route::put('/{id}', [KoleksiController::class, 'update'])->name('koleksi.update');
+            Route::delete('/{id}', [KoleksiController::class, 'destroy'])->name('koleksi.destroy');
+        });
+
+        // Transaksi: peminjaman, pengembalian, denda
+        Route::get('/transaksi', [TransaksiController::class, 'index'])->name('transaksi');
+        Route::post('/transaksi/peminjaman', [TransaksiController::class, 'storePeminjaman'])->name('transaksi.peminjaman.store');
+        Route::post('/transaksi/pengembalian', [TransaksiController::class, 'storePengembalian'])->name('transaksi.pengembalian.store');
+        Route::post('/transaksi/denda/bayar', [TransaksiController::class, 'bayarDendaBanyak'])->name('transaksi.denda.bayar-banyak');
+        Route::post('/transaksi/denda/{denda}/bayar', [TransaksiController::class, 'bayarDenda'])->name('transaksi.denda.bayar');
     });
 
-    // Admin saja
+    // Admin saja: kelola akun pengguna dan master data
     Route::middleware('role:admin')->group(function () {
-        Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy']);
-
-        Route::prefix('master/{type}')->whereIn('type', ['authors', 'publishers', 'categories', 'rak'])->group(function () {
-            Route::get('/', [MasterController::class, 'index'])->name('master.index');
+        Route::get('/master', [MasterController::class, 'index'])->name('master');
+        Route::prefix('/master/{tab}')->whereIn('tab', ['penulis', 'penerbit', 'kategori', 'rak'])->group(function () {
             Route::post('/', [MasterController::class, 'store'])->name('master.store');
             Route::put('/{id}', [MasterController::class, 'update'])->name('master.update');
             Route::delete('/{id}', [MasterController::class, 'destroy'])->name('master.destroy');
         });
+
+        Route::post('/pengguna/user', [PenggunaController::class, 'storeUser'])->name('pengguna.user.store');
+        Route::put('/pengguna/user/{user}', [PenggunaController::class, 'updateUser'])->name('pengguna.user.update');
+        Route::delete('/pengguna/user/{user}', [PenggunaController::class, 'destroyUser'])->name('pengguna.user.destroy');
     });
 });

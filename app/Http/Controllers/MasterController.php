@@ -6,90 +6,89 @@ use App\Models\Author;
 use App\Models\Category;
 use App\Models\Publisher;
 use App\Models\Rak;
-use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
-/** CRUD generik untuk Penulis, Penerbit, Kategori, dan Rak. */
+/** Master data (khusus admin): satu halaman dengan empat tab, yaitu Penulis, Penerbit, Kategori, dan Rak. */
 class MasterController extends Controller
 {
-    private function config(string $type): array
+    private function master(string $tab): array
     {
         return [
-            'authors' => [
-                'judul' => 'Penulis', 'model' => Author::class,
-                'fields' => ['nama_penulis' => ['Nama penulis', 'text']],
+            'penulis' => [
+                'judul' => 'Penulis', 'ket' => 'Daftar penulis buku', 'model' => Author::class,
+                'fields' => ['nama_penulis' => 'Nama penulis'],
                 'rules' => ['nama_penulis' => ['required', 'max:150']],
             ],
-            'publishers' => [
-                'judul' => 'Penerbit', 'model' => Publisher::class,
-                'fields' => ['nama_penerbit' => ['Nama penerbit', 'text']],
+            'penerbit' => [
+                'judul' => 'Penerbit', 'ket' => 'Daftar penerbit buku', 'model' => Publisher::class,
+                'fields' => ['nama_penerbit' => 'Nama penerbit'],
                 'rules' => ['nama_penerbit' => ['required', 'max:150']],
             ],
-            'categories' => [
-                'judul' => 'Kategori', 'model' => Category::class,
-                'fields' => ['nama_kategori' => ['Nama kategori', 'text']],
+            'kategori' => [
+                'judul' => 'Kategori', 'ket' => 'Kategori atau genre untuk mengelompokkan buku', 'model' => Category::class,
+                'fields' => ['nama_kategori' => 'Nama kategori'],
                 'rules' => ['nama_kategori' => ['required', 'max:100']],
             ],
             'rak' => [
-                'judul' => 'Rak', 'model' => Rak::class,
-                'fields' => [
-                    'kode_rak' => ['Kode rak', 'text'],
-                    'nama_rak' => ['Nama rak', 'text'],
-                    'deskripsi_lokasi' => ['Deskripsi lokasi', 'text'],
-                ],
-                'rules' => [
-                    'kode_rak' => ['required', 'max:100'],
-                    'nama_rak' => ['required', 'max:100'],
-                    'deskripsi_lokasi' => ['nullable'],
-                ],
+                'judul' => 'Rak', 'ket' => 'Lokasi penyimpanan fisik buku di perpustakaan', 'model' => Rak::class,
+                'fields' => ['kode_rak' => 'Kode rak', 'nama_rak' => 'Nama rak', 'deskripsi_lokasi' => 'Deskripsi lokasi'],
+                'rules' => ['kode_rak' => ['required', 'max:100'], 'nama_rak' => ['required', 'max:100'], 'deskripsi_lokasi' => ['nullable']],
             ],
-        ][$type] ?? abort(404);
+        ][$tab] ?? abort(404);
     }
 
-    public function index(string $type)
+    public function index(Request $request)
     {
-        $c = $this->config($type);
+        $tab = $request->query('tab', 'penulis');
+        $c = $this->master($tab); // 404 bila tab tidak dikenal
 
-        return view('master.index', [
-            'type' => $type, 'c' => $c,
-            'rows' => $c['model']::orderBy('id')->paginate(15),
+        return view('master', [
+            'tab'  => $tab,
+            'c'    => $c,
+            'rows' => $c['model']::orderBy('id')->paginate(15)->withQueryString(),
         ]);
     }
 
-    public function store(Request $request, string $type)
+    public function store(Request $request, string $tab)
     {
-        $c = $this->config($type);
-        $data = $request->validate($c['rules']);
-        if ($type === 'rak') {
-            $request->validate(['kode_rak' => 'unique:rak_buku,kode_rak']);
-        }
-        $c['model']::create($data);
+        $c = $this->master($tab);
+        $c['model']::create($request->validate($this->rules($c, $tab, null)));
 
-        return back()->with('ok', $c['judul'].' ditambahkan.');
+        return redirect()->route('master', ['tab' => $tab])->with('ok', $c['judul'].' ditambahkan.');
     }
 
-    public function update(Request $request, string $type, int $id)
+    public function update(Request $request, string $tab, int $id)
     {
-        $c = $this->config($type);
-        $data = $request->validate($c['rules']);
-        if ($type === 'rak') {
-            $request->validate(['kode_rak' => 'unique:rak_buku,kode_rak,'.$id]);
-        }
-        $c['model']::findOrFail($id)->update($data);
+        $c = $this->master($tab);
+        $c['model']::findOrFail($id)->update($request->validate($this->rules($c, $tab, $id)));
 
-        return back()->with('ok', $c['judul'].' diperbarui.');
+        return redirect()->route('master', ['tab' => $tab])->with('ok', $c['judul'].' diperbarui.');
     }
 
-    public function destroy(string $type, int $id)
+    public function destroy(string $tab, int $id)
     {
-        $c = $this->config($type);
+        $c = $this->master($tab);
+
         try {
             $c['model']::findOrFail($id)->delete();
         } catch (QueryException $e) {
             // FK ON DELETE RESTRICT (mis. rak masih dipakai eksemplar, kategori masih dipakai buku)
-            return back()->withErrors(['hapus' => $c['judul'].' masih dipakai data lain, tidak bisa dihapus.']);
+            throw ValidationException::withMessages(['hapus' => $c['judul'].' masih dipakai data lain, tidak bisa dihapus.']);
         }
 
-        return back()->with('ok', $c['judul'].' dihapus.');
+        return redirect()->route('master', ['tab' => $tab])->with('ok', $c['judul'].' dihapus.');
+    }
+
+    private function rules(array $c, string $tab, ?int $id): array
+    {
+        $rules = $c['rules'];
+        if ($tab === 'rak') {
+            $rules['kode_rak'][] = Rule::unique('rak_buku', 'kode_rak')->ignore($id);
+        }
+
+        return $rules;
     }
 }

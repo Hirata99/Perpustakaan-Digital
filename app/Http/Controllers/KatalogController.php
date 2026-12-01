@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Book;
 use App\Models\Category;
+use App\Models\Ebook;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class KatalogController extends Controller
 {
@@ -30,5 +32,13 @@ class KatalogController extends Controller
         $book->load(['authors', 'categories', 'publisher', 'ebooks', 'eksemplar.rak']);
 
         return view('katalog.show', compact('book'));
+    }
+
+    /** Unduh e-book (semua peran yang sudah login). */
+    public function unduh(Ebook $ebook)
+    {
+        abort_unless(Storage::disk('public')->exists($ebook->file_ebook), 404, 'File e-book tidak ditemukan.');
+
+        return Storage::disk('public')->download($ebook->file_ebook, str($ebook->buku->judul)->slug().'.'.$ebook->format_file);
     }
 }
