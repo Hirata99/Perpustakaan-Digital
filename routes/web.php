@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\KatalogController;
 use App\Http\Controllers\KoleksiController;
 use App\Http\Controllers\MasterController;
+use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\PenggunaController;
 use App\Http\Controllers\ProfilController;
 use App\Http\Controllers\TransaksiController;
@@ -22,6 +23,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/', fn () => redirect()->route(auth()->user()->hasRole('anggota') ? 'katalog.index' : 'dashboard'))->name('home');
 
     // Semua peran
+    Route::put('/password', [PasswordController::class, 'update'])->middleware('throttle:6,1')->name('password.update');
     Route::get('/katalog', [KatalogController::class, 'index'])->name('katalog.index');
     Route::get('/katalog/{book}', [KatalogController::class, 'show'])->name('katalog.show');
     Route::get('/ebook/{ebook}/unduh', [KatalogController::class, 'unduh'])->name('ebooks.download');
@@ -41,10 +43,12 @@ Route::middleware('auth')->group(function () {
 
         // Koleksi: buku, eksemplar, e-book
         Route::get('/koleksi', [KoleksiController::class, 'index'])->name('koleksi');
+        Route::post('/koleksi/eksemplar/ubah-massal', [KoleksiController::class, 'ubahMassal'])->name('koleksi.eksemplar.ubah-massal');
+        Route::post('/koleksi/eksemplar/hapus-massal', [KoleksiController::class, 'hapusMassal'])->name('koleksi.eksemplar.hapus-massal');
         Route::prefix('/koleksi/{tab}')->whereIn('tab', ['buku', 'eksemplar', 'ebook'])->group(function () {
             Route::post('/', [KoleksiController::class, 'store'])->name('koleksi.store');
-            Route::put('/{id}', [KoleksiController::class, 'update'])->name('koleksi.update');
-            Route::delete('/{id}', [KoleksiController::class, 'destroy'])->name('koleksi.destroy');
+            Route::put('/{id}', [KoleksiController::class, 'update'])->whereNumber('id')->name('koleksi.update');
+            Route::delete('/{id}', [KoleksiController::class, 'destroy'])->whereNumber('id')->name('koleksi.destroy');
         });
 
         // Transaksi: peminjaman, pengembalian, denda

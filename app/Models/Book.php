@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Str;
 
 class Book extends BaseModel
 {
@@ -20,27 +19,6 @@ class Book extends BaseModel
     public function categories() { return $this->belongsToMany(Category::class, 'buku_kategori', 'id_buku', 'id_kategori'); }
     public function eksemplar() { return $this->hasMany(Eksemplar::class, 'id_buku'); }
     public function ebooks() { return $this->hasMany(Ebook::class, 'id_buku'); }
-
-    /**
-     * Awalan barcode dari inisial judul: "Merah Putih" -> "MP".
-     * Kata sambung (dan, di, ke, yang, ...) dilewati; hasil hanya huruf/angka, maksimal 6 karakter.
-     */
-    public static function inisial(string $judul): string
-    {
-        $sambung = ['dan', 'di', 'ke', 'dari', 'yang', 'untuk', 'pada', 'dengan', 'atau', 'the', 'of', 'and', 'a', 'an', 'in'];
-        $kata = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($judul), -1, PREG_SPLIT_NO_EMPTY);
-
-        $hasil = '';
-        foreach ($kata as $k) {
-            if (count($kata) > 1 && in_array($k, $sambung, true)) {
-                continue;
-            }
-            $hasil .= mb_strtoupper(mb_substr($k, 0, 1));
-        }
-        $hasil = preg_replace('/[^A-Z0-9]/', '', Str::ascii($hasil));
-
-        return mb_substr($hasil !== '' ? $hasil : 'BK', 0, 6);
-    }
 
     /** Hitung ulang total_stok & stok_tersedia dari tabel eksemplar_buku. */
     public function sinkronStok(): void

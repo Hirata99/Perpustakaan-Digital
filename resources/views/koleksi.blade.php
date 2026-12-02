@@ -60,22 +60,23 @@
 
 {{-- ===================== EKSEMPLAR ===================== --}}
 @elseif($tab === 'eksemplar')
-<div class="ph"><div><h2>Eksemplar buku</h2><p class="sub">Salinan fisik setiap buku. Tambah banyak sekaligus dengan barcode otomatis atau daftar barcode</p></div>
+<div class="ph"><div><h2>Eksemplar buku</h2><p class="sub">Salinan fisik setiap buku. Tambah, ubah, atau hapus banyak sekaligus</p></div>
  <button type="button" class="btn" data-open="dlg-eks-baru">+ Tambah eksemplar</button></div>
 
 <dialog id="dlg-eks-baru" @if(old('id_buku') && ! old('_method')) data-auto @endif>
 <form method="post" action="{{ route('koleksi.store', 'eksemplar') }}" class="dlg">@csrf
  <div class="dlg-h"><h3>Tambah eksemplar</h3><button type="button" class="x" data-close>×</button></div>
  <div class="dlg-b"><div class="fgrid">
-  <div class="full"><label>Buku</label><select name="id_buku" id="eks-buku">@foreach($books as $b)<option value="{{ $b->id }}" data-prefix="{{ \App\Models\Book::inisial($b->judul) }}-" @selected(old('id_buku')==$b->id)>{{ $b->judul }}</option>@endforeach</select></div>
+  <div class="full"><label>Buku</label><select name="id_buku" id="eks-buku">@foreach($books as $b)<option value="{{ $b->id }}" data-prefix="{{ $prefixBuku[$b->id] ?? '' }}" @selected(old('id_buku')==$b->id)>{{ $b->judul }}</option>@endforeach</select></div>
   <div><label>Rak</label><select name="id_rak">@foreach($raks as $r)<option value="{{ $r->id }}" @selected(old('id_rak')==$r->id)>{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
   <div><label>Kondisi</label><select name="kondisi">@foreach(['Bagus','Rusak','Hilang'] as $k)<option @selected(old('kondisi')==$k)>{{ $k }}</option>@endforeach</select></div>
   <div><label>Status</label><select name="status">@foreach(['Tersedia','Dipinjam','Perawatan'] as $k)<option @selected(old('status')==$k)>{{ $k }}</option>@endforeach</select></div>
   <div class="full" style="border-top:1px solid var(--line);padding-top:16px"><b>Barcode</b>
    <div class="hint" style="margin-top:2px">Pilih salah satu: buat otomatis, atau tempel daftar barcode sendiri.</div></div>
   <div><label>Jumlah salinan</label><input type="number" name="jumlah" min="1" max="500" value="{{ old('jumlah', 1) }}"></div>
-  <div><label>Awalan barcode</label><input name="prefix" id="eks-prefix" maxlength="20" data-edit="{{ old('prefix') !== null ? 1 : 0 }}" value="{{ old('prefix', $books->isNotEmpty() ? \App\Models\Book::inisial($books->first()->judul).'-' : '') }}">
-   <div class="hint">Otomatis dari inisial judul buku (Merah Putih → MP-), boleh diubah. Contoh jumlah 3 menghasilkan MP-0001, MP-0002, MP-0003; nomor melanjutkan yang sudah ada.</div></div>
+  <div><label>Awalan barcode</label><input name="prefix" id="eks-prefix" maxlength="20" data-edit="{{ old('prefix') !== null ? 1 : 0 }}" value="{{ old('prefix', $books->isNotEmpty() ? ($prefixBuku[$books->first()->id] ?? '') : '') }}"
+   pattern="(?=(?:.*[A-Za-z]){3})[A-Za-z0-9.\/\-]+" title="Minimal 3 huruf. Selain huruf hanya boleh angka, titik, garis miring, atau strip.">
+   <div class="hint">Otomatis dari judul buku, minimal 3 huruf (Merah Putih → MPE-). Satu awalan hanya untuk satu buku: bila sudah dipakai buku lain, otomatis ditambah 1 huruf lagi (MPEU-). Boleh diubah. Contoh jumlah 3: MPE-0001, MPE-0002, MPE-0003.</div></div>
   <div class="full"><label>Atau tempel daftar barcode</label><textarea name="barcode_manual" rows="4" placeholder="Satu barcode per baris">{{ old('barcode_manual') }}</textarea>
    <div class="hint">Bila diisi, jumlah dan awalan di atas diabaikan. Maksimal 500 barcode.</div></div>
   @if($raks->isEmpty() || $books->isEmpty())<div class="full hint">Isi dulu data Buku dan Rak (menu Master) sebelum menambah eksemplar.</div>@endif
@@ -87,29 +88,62 @@
  <div class="f"><label>Cari eksemplar</label><input name="q" value="{{ request('q') }}" placeholder="Barcode atau judul"></div>
  <button class="btn sec">Cari</button>@if(request('q'))<a class="btn sec" href="{{ route('koleksi', ['tab' => 'eksemplar']) }}">Reset</a>@endif</form>
 
+@if($rows->isEmpty())
+<div class="panel flush"><div class="empty">Belum ada eksemplar.</div></div>
+@else
+<form id="form-eks" method="post" action="{{ route('koleksi.eksemplar.hapus-massal') }}">@csrf
 <div class="panel flush">
-@if($rows->isEmpty())<div class="empty">Belum ada eksemplar.</div>@else
-<div class="tw"><table><tr><th>Barcode</th><th>Buku</th><th>Rak</th><th>Kondisi</th><th>Status</th><th class="acts">Aksi</th></tr>
+<div class="tw"><table><tr><th style="width:44px"><input type="checkbox" id="eks-semua" aria-label="Pilih semua di halaman ini"></th><th>Barcode</th><th>Buku</th><th>Rak</th><th>Kondisi</th><th>Status</th><th class="acts">Aksi</th></tr>
 @foreach($rows as $e)
-<tr><td><b>{{ $e->kode_barcode }}</b></td><td>{{ $e->buku->judul }}</td><td>{{ $e->rak->kode_rak }}</td>
+<tr><td><input type="checkbox" class="eks-cek" name="ids[]" value="{{ $e->id }}" aria-label="Pilih {{ $e->kode_barcode }}"></td>
+<td><b>{{ $e->kode_barcode }}</b></td><td>{{ $e->buku->judul }}</td><td>{{ $e->rak->kode_rak }}</td>
 <td><span class="badge {{ ['Bagus'=>'ok','Rusak'=>'warn','Hilang'=>'bad'][$e->kondisi] }}">{{ $e->kondisi }}</span></td>
 <td><span class="badge {{ ['Tersedia'=>'ok','Dipinjam'=>'info','Perawatan'=>'warn'][$e->status] }}">{{ $e->status }}</span></td>
 <td class="acts">
  <button type="button" class="btn sm sec" data-open="dlg-eks-{{ $e->id }}">Ubah</button>
- <form method="post" action="{{ route('koleksi.destroy', ['eksemplar', $e->id]) }}" onsubmit="return confirm('Hapus eksemplar ini?')">@csrf @method('DELETE')<button class="btn sm bad">Hapus</button></form>
- <dialog id="dlg-eks-{{ $e->id }}" class="sm">
- <form method="post" action="{{ route('koleksi.update', ['eksemplar', $e->id]) }}" class="dlg">@csrf @method('PUT')
-  <div class="dlg-h"><h3>Ubah eksemplar {{ $e->kode_barcode }}</h3><button type="button" class="x" data-close>×</button></div>
-  <div class="dlg-b"><div class="fgrid" style="grid-template-columns:1fr">
-   <div><label>Rak</label><select name="id_rak">@foreach($raks as $r)<option value="{{ $r->id }}" @selected($r->id==$e->id_rak)>{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
-   <div><label>Kondisi</label><select name="kondisi">@foreach(['Bagus','Rusak','Hilang'] as $k)<option @selected($e->kondisi==$k)>{{ $k }}</option>@endforeach</select></div>
-   <div><label>Status</label><select name="status">@foreach(['Tersedia','Dipinjam','Perawatan'] as $k)<option @selected($e->status==$k)>{{ $k }}</option>@endforeach</select></div>
-  </div></div>
-  <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn">Simpan</button></div>
- </form></dialog>
+ <button class="btn sm bad" form="hapus-eks-{{ $e->id }}" onclick="return confirm('Hapus eksemplar ini?')">Hapus</button>
 </td></tr>
-@endforeach</table></div>@endif
+@endforeach</table></div>
+<div class="selbar"><span id="eks-info" class="muted">Belum ada eksemplar yang dipilih.</span>
+ <div style="display:flex;gap:8px;flex-wrap:wrap">
+  <button type="button" class="btn sec" id="eks-ubah" data-open="dlg-eks-massal" disabled>Ubah yang dipilih</button>
+  <button class="btn bad" id="eks-hapus" disabled onclick="return confirm('Hapus ' + document.querySelectorAll('.eks-cek:checked').length + ' eksemplar yang dipilih? Yang sedang dipinjam atau punya riwayat peminjaman akan dilewati.')">Hapus yang dipilih</button>
+ </div></div>
 <div class="pg">{{ $rows->links() }}</div></div>
+</form>
+
+{{-- Form hapus & dialog ubah per baris diletakkan di luar form massal (form tidak boleh bersarang) --}}
+@foreach($rows as $e)
+<form id="hapus-eks-{{ $e->id }}" method="post" action="{{ route('koleksi.destroy', ['eksemplar', $e->id]) }}" hidden>@csrf @method('DELETE')</form>
+<dialog id="dlg-eks-{{ $e->id }}" class="sm">
+<form method="post" action="{{ route('koleksi.update', ['eksemplar', $e->id]) }}" class="dlg">@csrf @method('PUT')
+ <div class="dlg-h"><h3>Ubah eksemplar {{ $e->kode_barcode }}</h3><button type="button" class="x" data-close>×</button></div>
+ <div class="dlg-b"><div class="fgrid" style="grid-template-columns:1fr">
+  <div><label>Rak</label><select name="id_rak">@foreach($raks as $r)<option value="{{ $r->id }}" @selected($r->id==$e->id_rak)>{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
+  <div><label>Kondisi</label><select name="kondisi">@foreach(['Bagus','Rusak','Hilang'] as $k)<option @selected($e->kondisi==$k)>{{ $k }}</option>@endforeach</select></div>
+  <div><label>Status</label><select name="status">@foreach(['Tersedia','Dipinjam','Perawatan'] as $k)<option @selected($e->status==$k)>{{ $k }}</option>@endforeach</select></div>
+ </div></div>
+ <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn">Simpan</button></div>
+</form></dialog>
+@endforeach
+
+{{-- Ubah banyak sekaligus: isian memakai atribut form="form-eks" agar ikut terkirim bersama centang di tabel --}}
+<dialog id="dlg-eks-massal" class="sm">
+<div class="dlg">
+ <div class="dlg-h"><h3>Ubah eksemplar terpilih</h3><button type="button" class="x" data-close>×</button></div>
+ <div class="dlg-b">
+  <p class="sub" id="eks-massal-info" style="margin:0 0 14px"></p>
+  <div class="fgrid" style="grid-template-columns:1fr">
+   <div><label>Rak</label><select name="id_rak" form="form-eks"><option value="">— tidak diubah —</option>@foreach($raks as $r)<option value="{{ $r->id }}">{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
+   <div><label>Kondisi</label><select name="kondisi" form="form-eks"><option value="">— tidak diubah —</option>@foreach(['Bagus','Rusak','Hilang'] as $k)<option>{{ $k }}</option>@endforeach</select></div>
+   <div><label>Status</label><select name="status" form="form-eks"><option value="">— tidak diubah —</option><option>Tersedia</option><option>Perawatan</option></select></div>
+   <div class="hint">Isian yang dibiarkan "tidak diubah" tidak akan dimodifikasi. Eksemplar yang sedang dipinjam hanya bisa dipindah rak; kondisi dan statusnya tidak diubah. Status "Dipinjam" diatur lewat transaksi peminjaman.</div>
+  </div>
+ </div>
+ <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn" form="form-eks" formaction="{{ route('koleksi.eksemplar.ubah-massal') }}">Simpan perubahan</button></div>
+</div>
+</dialog>
+@endif
 
 @push('scripts')
 <script>
@@ -121,6 +155,29 @@
   function isi() { if (diubah) return; var o = b.options[b.selectedIndex]; if (o) p.value = o.dataset.prefix || ''; }
   b.addEventListener('change', function () { diubah = false; isi(); });
   isi();
+})();
+</script>
+@endpush
+
+@push('scripts')
+<script>
+(function () {
+  var f = document.getElementById('form-eks');
+  if (!f) return;
+  var info = document.getElementById('eks-info'), ubah = document.getElementById('eks-ubah'), hapus = document.getElementById('eks-hapus'),
+      semua = document.getElementById('eks-semua'), mi = document.getElementById('eks-massal-info');
+  function hitung() {
+    var c = [].slice.call(f.querySelectorAll('.eks-cek')), n = c.filter(function (x) { return x.checked; }).length;
+    info.textContent = n ? n + ' eksemplar dipilih' : 'Belum ada eksemplar yang dipilih.';
+    ubah.disabled = hapus.disabled = n === 0;
+    semua.checked = c.length > 0 && n === c.length;
+    if (mi) mi.textContent = n + ' eksemplar akan diubah.';
+  }
+  f.addEventListener('change', function (e) {
+    if (e.target.id === 'eks-semua') { [].slice.call(f.querySelectorAll('.eks-cek')).forEach(function (c) { c.checked = e.target.checked; }); }
+    if (e.target.id === 'eks-semua' || e.target.classList.contains('eks-cek')) hitung();
+  });
+  hitung();
 })();
 </script>
 @endpush

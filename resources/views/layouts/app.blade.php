@@ -25,6 +25,12 @@ a{color:var(--pri)}h2,h3{margin:0}
 .dd-menu a:hover{background:#f3f4f6}.dd-menu a.on{background:var(--pril);color:var(--pri);font-weight:600}
 .user{display:flex;align-items:center;gap:10px;white-space:nowrap}
 .user .nm{font-weight:600;line-height:1.2}.user .nm small{display:block;font-weight:400;color:var(--mut);text-transform:capitalize}
+.ubtn{display:flex;align-items:center;gap:10px;background:none;border:0;cursor:pointer;padding:4px 8px;border-radius:10px;font:inherit;color:inherit;text-align:left}
+.ubtn:hover{background:#f3f4f6}
+.dd-menu.right{left:auto;right:0;min-width:190px}
+.dd-menu form{margin:0}
+.dd-item{display:block;width:100%;text-align:left;padding:9px 12px;border:0;background:none;border-radius:7px;font:inherit;color:var(--ink);cursor:pointer}
+.dd-item:hover{background:#f3f4f6}.dd-item.bad{color:var(--bad)}
 .avatar{width:34px;height:34px;border-radius:50%;background:var(--pril);color:var(--pri);display:grid;place-items:center;font-weight:700}
 
 /* ---------- Halaman ---------- */
@@ -203,12 +209,32 @@ dialog::backdrop{background:rgba(17,24,39,.5)}
     <a class="mi {{ request()->routeIs('profil.*') ? 'on' : '' }}" href="{{ route('profil.index') }}">Profil &amp; riwayat</a>
   @endif
   </nav>
-  <div class="user">
-    <div class="avatar">{{ strtoupper(mb_substr($u->nama, 0, 1)) }}</div>
-    <div class="nm">{{ $u->nama }}<small>{{ $role }}</small></div>
-    <form method="post" action="{{ route('logout') }}">@csrf<button class="btn sec sm">Keluar</button></form>
+  <div class="user dd">
+    <button type="button" class="ubtn" data-dd>
+      <span class="avatar">{{ strtoupper(mb_substr($u->nama, 0, 1)) }}</span>
+      <span class="nm">{{ $u->nama }}<small>{{ $role }}</small></span>
+      <span class="car" style="font-size:10px;opacity:.7">▼</span>
+    </button>
+    <div class="dd-menu right">
+      <button type="button" class="dd-item" data-open="dlg-password">Ganti password</button>
+      <form method="post" action="{{ route('logout') }}">@csrf<button class="dd-item bad">Keluar</button></form>
+    </div>
   </div>
 </div></header>
+<dialog id="dlg-password" class="sm" @if($errors->hasBag('password')) data-auto @endif>
+<form method="post" action="{{ route('password.update') }}" class="dlg">@csrf @method('PUT')
+ <div class="dlg-h"><h3>Ganti password</h3><button type="button" class="x" data-close>×</button></div>
+ <div class="dlg-b">
+  @if($errors->hasBag('password'))<div class="flash err">@foreach($errors->getBag('password')->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
+  <div class="fgrid" style="grid-template-columns:1fr">
+   <div><label>Password saat ini</label><input type="password" name="password_lama" autocomplete="current-password" required></div>
+   <div><label>Password baru</label><input type="password" name="password_baru" minlength="6" autocomplete="new-password" required><div class="hint">Minimal 6 karakter dan berbeda dari password lama.</div></div>
+   <div><label>Ulangi password baru</label><input type="password" name="password_baru_confirmation" autocomplete="new-password" required></div>
+   <label style="display:flex;align-items:center;gap:8px;font-weight:400;margin:0"><input type="checkbox" data-showpass style="width:auto"> Tampilkan password</label>
+  </div>
+ </div>
+ <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn">Simpan password</button></div>
+</form></dialog>
 <main class="wrap">
   @if(session('ok'))<div class="flash ok">{{ session('ok') }}</div>@endif
   @if($errors->any())<div class="flash err">@foreach($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
@@ -217,12 +243,18 @@ dialog::backdrop{background:rgba(17,24,39,.5)}
 <script>
 document.addEventListener('click', function (e) {
   var o = e.target.closest('[data-open]');
-  if (o) { document.getElementById(o.dataset.open).showModal(); return; }
+  if (o) { document.querySelectorAll('.dd.open').forEach(function (x) { x.classList.remove('open'); }); document.getElementById(o.dataset.open).showModal(); return; }
   if (e.target.closest('[data-close]')) { e.target.closest('dialog').close(); return; }
   if (e.target.tagName === 'DIALOG') { e.target.close(); return; }
   var d = e.target.closest('[data-dd]');
   document.querySelectorAll('.dd.open').forEach(function (x) { if (!d || x !== d.parentNode) x.classList.remove('open'); });
   if (d) d.parentNode.classList.toggle('open');
+});
+document.addEventListener('change', function (e) {
+  if (!e.target.matches('[data-showpass]')) return;
+  e.target.closest('form').querySelectorAll('input[type=password],input[data-pw]').forEach(function (i) {
+    i.type = e.target.checked ? 'text' : 'password'; i.setAttribute('data-pw', '1');
+  });
 });
 document.addEventListener('input', function (e) {
   var f = e.target.closest('[data-filter]');
