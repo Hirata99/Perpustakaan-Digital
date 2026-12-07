@@ -19,17 +19,28 @@ class PenggunaController extends Controller
         abort_if($tab === 'pengguna' && ! $admin, 403, 'Hanya admin yang boleh mengelola pengguna.');
 
         if ($tab === 'pengguna') {
-            return view('pengguna', [
-                'tab'   => $tab,
-                'users' => User::with('role')->orderBy('id')->paginate(15)->withQueryString(),
-                'roles' => Role::all(),
-            ]);
-        }
+        $petugasRoleId = Role::where('role', 'petugas')->value('id');
+        $lihatArsip = $request->boolean('arsip');
+
+        return view('pengguna', [
+            'tab'           => $tab,
+            'lihatArsip'    => $lihatArsip,
+            'users'         => $lihatArsip
+                ? User::onlyTrashed()->with('role')->latest('deleted_at')->paginate(15)->withQueryString()
+                : User::with('role')->orderBy('id')->paginate(15)->withQueryString(),
+            'jumlahArsip'   => User::onlyTrashed()->count(),
+            'roles'         => Role::where('role', '!=', 'admin')->get(),
+            'petugasRoleId' => $petugasRoleId,
+        ]);
+    }
 
         return view('pengguna', [
             'tab'       => $tab,
-            'members'   => Member::with('user')->orderBy('id')->paginate(15)->withQueryString(),
-            // Akun berperan anggota yang belum punya kartu
+            'members'   => Member::with('user')
+                ->whereHas('user')
+                ->orderBy('id')
+                ->paginate(15)
+                ->withQueryString(),
             'akunBebas' => User::whereHas('role', fn ($q) => $q->where('role', 'anggota'))
                 ->whereDoesntHave('member')->orderBy('nama')->get(),
         ]);
@@ -39,6 +50,12 @@ class PenggunaController extends Controller
 
     public function storeUser(Request $request)
     {
+        $petugasRoleId = Role::where('role', 'petugas')->value('id');
+
+        if (! $request->filled('role_id') && $petugasRoleId) {
+            $request->merge(['role_id' => $petugasRoleId]);
+        }
+
         $data = $request->validate([
             'nama'     => ['required', 'max:100'],
             'email'    => ['required', 'email', 'max:150', Rule::unique('users', 'email')],
@@ -46,6 +63,17 @@ class PenggunaController extends Controller
             'role_id'  => ['required', 'exists:roles,id'],
             'status'   => ['required', 'in:active,inactive'],
         ]);
+
+        $selectedRole = Role::find($data['role_id']);
+
+        // Admin hanya boleh ada 1; jika dipilih admin saat sudah ada, arahkan ke petugas
+        if ($selectedRole?->role === 'admin') {
+            $adminExists = User::whereHas('role', fn ($q) => $q->where('role', 'admin'))->exists();
+            if ($adminExists && $petugasRoleId) {
+                $data['role_id'] = $petugasRoleId;
+            }
+        }
+
         User::create($data);
 
         return $this->kembali('pengguna', 'Pengguna ditambahkan.');
@@ -60,22 +88,39 @@ class PenggunaController extends Controller
             'role_id'  => ['required', 'exists:roles,id'],
             'status'   => ['required', 'in:active,inactive'],
         ]);
+
         if (empty($data['password'])) {
             unset($data['password']);
         }
+
+        $selectedRole = Role::find($data['role_id']);
+        $currentIsAdmin = $user->role?->role === 'admin';
+
+        // 1. Cegah lebih dari 1 admin
+        if ($selectedRole?->role === 'admin' && ! $currentIsAdmin) {
+            $adminExists = User::whereHas('role', fn ($q) => $q->where('role', 'admin'))
+                ->where('id', '!=', $user->id)
+                ->exists();
+
+            if ($adminExists) {
+                return back()->withErrors(['role_id' => 'Akun admin hanya boleh ada 1.'])->withInput();
+            }
+        }
+
+        // 2. Cegah admin terakhir diturunkan rolenya
+        if ($currentIsAdmin && $selectedRole?->role !== 'admin') {
+            $otherAdminCount = User::whereHas('role', fn ($q) => $q->where('role', 'admin'))
+                ->where('id', '!=', $user->id)
+                ->count();
+
+            if ($otherAdminCount === 0) {
+                return back()->withErrors(['role_id' => 'Minimal harus ada 1 akun admin aktif/terdaftar.'])->withInput();
+            }
+        }
+
         $user->update($data);
 
         return $this->kembali('pengguna', 'Pengguna diperbarui.');
-    }
-
-    public function destroyUser(User $user)
-    {
-        if ($user->id === auth()->id()) {
-            return back()->withErrors(['hapus' => 'Tidak bisa menghapus akun yang sedang dipakai.']);
-        }
-        $user->delete(); // soft delete
-
-        return $this->kembali('pengguna', 'Pengguna dihapus.');
     }
 
     /* ---------- Anggota (admin & petugas) ---------- */
@@ -110,11 +155,52 @@ class PenggunaController extends Controller
         return $this->kembali('anggota', 'Anggota diperbarui.');
     }
 
-    public function destroyAnggota(Member $member)
+    public function destroyUser(User $user)
     {
-        $member->delete(); // soft delete
+        if ($user->id === auth()->id()) {
+            return back()->with('error', 'Akun yang sedang digunakan tidak bisa dihapus.');
+        }
 
-        return $this->kembali('anggota', 'Anggota dihapus.');
+        if ($user->hasRole('admin')) {
+            $adminCount = User::where('role_id', $user->role_id)->count();
+            if ($adminCount <= 1) {
+                return back()->with('error', 'Admin utama tidak bisa dihapus karena harus ada minimal 1 admin.');
+            }
+        }
+
+        // Hapus data member terkait jika akun ini punya kartu anggota
+        $user->member()->delete();
+
+        // Soft delete akun user (mengisi kolom deleted_at)
+        $user->delete();
+
+        return $this->kembali('pengguna', 'Pengguna berhasil dihapus.');
+    }
+
+    public function restoreUser(int $id)
+    {
+        $user = User::withTrashed()->findOrFail($id);
+
+        if (! $user->trashed()) {
+            return $this->kembali('pengguna', 'Pengguna memang sudah aktif.');
+        }
+
+        // Jika role user adalah admin, pastikan belum ada admin lain yang aktif
+        if ($user->hasRole('admin')) {
+            $adminExists = User::whereHas('role', fn ($q) => $q->where('role', 'admin'))->exists();
+            if ($adminExists) {
+                return back()->withErrors(['role_id' => 'Akun admin hanya boleh ada 1. Data admin lama tidak bisa dipulihkan saat admin lain sudah ada.']);
+            }
+        }
+
+        $user->restore();
+
+        // Pulihkan juga data member terkait jika model Member memakai SoftDeletes
+        if (method_exists($user, 'member')) {
+            $user->member()->withTrashed()->restore();
+        }
+
+        return $this->kembali('pengguna', 'Pengguna berhasil dipulihkan.');
     }
 
     private function kembali(string $tab, string $pesan)

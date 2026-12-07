@@ -99,8 +99,13 @@ class TransaksiController extends Controller
 
         $mulai = Carbon::parse($request->tgl_pinjam)->startOfDay();
         $selesai = Carbon::parse($request->tgl_jatuh_tempo)->startOfDay();
-        if ($mulai->diffInDays($selesai) > config('perpus.maks_pinjam_hari')) {
-            throw ValidationException::withMessages(['tgl_jatuh_tempo' => 'Rentang pinjam maksimal '.config('perpus.maks_pinjam_hari').' hari.']);
+
+        // GANTI bagian if di bawah ini dengan kode yang kamu sorot:
+        $maksHari = (int) config('perpus.maks_pinjam_hari', 60);
+        if ($mulai->diffInDays($selesai) > $maksHari) {
+            throw ValidationException::withMessages([
+                'tgl_jatuh_tempo' => 'Rentang pinjam maksimal '.$maksHari.' hari.',
+            ]);
         }
 
         $ids = collect($request->eksemplar)->map(fn ($i) => (int) $i)->unique()->values();

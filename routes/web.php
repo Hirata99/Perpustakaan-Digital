@@ -71,5 +71,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/pengguna/user', [PenggunaController::class, 'storeUser'])->name('pengguna.user.store');
         Route::put('/pengguna/user/{user}', [PenggunaController::class, 'updateUser'])->name('pengguna.user.update');
         Route::delete('/pengguna/user/{user}', [PenggunaController::class, 'destroyUser'])->name('pengguna.user.destroy');
+        Route::post('/pengguna/user/{id}/restore', [PenggunaController::class, 'restoreUser'])->name('pengguna.user.restore');
     });
 });
