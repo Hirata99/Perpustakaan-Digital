@@ -30,10 +30,12 @@ class PerpusSeeder extends Seeder
         User::firstOrCreate(['email' => 'petugas@perpus.test'], ['nama' => 'Petugas Satu', 'password' => 'password', 'role_id' => $role['petugas'], 'status' => 'active']);
         $akun = User::firstOrCreate(['email' => 'anggota@perpus.test'], ['nama' => 'Anggota Contoh', 'password' => 'password', 'role_id' => $role['anggota'], 'status' => 'active']);
 
-        Member::firstOrCreate(['user_id' => $akun->id], [
-            'no_kartu_member' => 'M-0001', 'limit_pinjam_buku' => 3, 'jenis_kelamin' => 'L',
-            'alamat' => 'Metro, Lampung', 'no_telp' => '081200000000',
-        ]);
+        if (! Member::where('user_id', $akun->id)->exists()) {
+            Member::create([
+                'user_id' => $akun->id, 'no_kartu_member' => Member::buatNoKartu(), 'limit_pinjam_buku' => 3,
+                'jenis_kelamin' => 'L', 'alamat' => 'Metro, Lampung', 'no_telp' => '081200000000',
+            ]);
+        }
 
         $penerbit = Publisher::firstOrCreate(['nama_penerbit' => 'Penerbit Contoh']);
         $penulis  = Author::firstOrCreate(['nama_penulis' => 'Penulis Contoh']);

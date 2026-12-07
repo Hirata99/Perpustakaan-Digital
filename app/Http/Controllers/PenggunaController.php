@@ -84,21 +84,22 @@ class PenggunaController extends Controller
     {
         $data = $request->validate([
             'user_id'           => ['required', 'exists:users,id', Rule::unique('members', 'user_id')],
-            'no_kartu_member'   => ['required', 'max:10', Rule::unique('members', 'no_kartu_member')],
             'limit_pinjam_buku' => ['required', 'integer', 'min:1'],
             'jenis_kelamin'     => ['required', 'in:L,P'],
             'no_telp'           => ['nullable', 'max:13'],
             'alamat'            => ['required'],
         ]);
-        Member::create($data);
 
-        return $this->kembali('anggota', 'Anggota ditambahkan.');
+        // Nomor kartu SELALU dibuat sistem (10 angka acak); isian apa pun dari form diabaikan
+        $anggota = Member::create(array_merge($data, ['no_kartu_member' => Member::buatNoKartu()]));
+
+        return $this->kembali('anggota', 'Anggota ditambahkan. Nomor kartu: '.$anggota->no_kartu_member.'.');
     }
 
     public function updateAnggota(Request $request, Member $member)
     {
+        // Nomor kartu tidak bisa diubah (tidak ada di aturan, sehingga kiriman apa pun diabaikan)
         $data = $request->validate([
-            'no_kartu_member'   => ['required', 'max:10', Rule::unique('members', 'no_kartu_member')->ignore($member->id)],
             'limit_pinjam_buku' => ['required', 'integer', 'min:1'],
             'jenis_kelamin'     => ['required', 'in:L,P'],
             'no_telp'           => ['nullable', 'max:13'],

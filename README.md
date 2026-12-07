@@ -67,6 +67,9 @@ Login (password semuanya `password`): `admin@perpus.test`, `petugas@perpus.test`
 - `books.stok_tersedia` dan `total_stok` dihitung ulang dari `eksemplar_buku` setiap ada perubahan.
 - Hapus data memakai soft delete (`deleted_at`) pada users, members, books, authors, publishers.
 
+## Nomor kartu anggota
+Dibuat otomatis oleh sistem: 10 angka acak (angka pertama bukan 0), dipastikan unik (termasuk terhadap anggota yang sudah dihapus), muncul di pesan setelah anggota ditambahkan, dan tidak bisa diinput atau diubah manual. Nomor lama (mis. M-0001) tetap dipakai apa adanya. Aturannya ada di `Member::buatNoKartu()`.
+
 ## Ganti password
 Semua peran: klik nama di pojok kanan atas navbar → **Ganti password**. Harus mengisi password saat ini; password baru minimal 6 karakter (ubah aturan `min:6` di `PasswordController` bila ingin lebih panjang, dan samakan dengan form Pengguna). Percobaan dibatasi 6 kali per menit.
 

@@ -53,12 +53,12 @@
 @if($akunBebas->isEmpty())<div class="flash" style="background:#fffbeb;border-color:#fde68a;color:#92400e">Semua akun berperan <b>anggota</b> sudah punya kartu. Untuk menambah anggota, buat akunnya lebih dulu di menu Pengguna (khusus admin).</div>@endif
 
 @if($akunBebas->isNotEmpty())
-<dialog id="dlg-anggota-baru" @if(old('no_kartu_member')) data-auto @endif>
+<dialog id="dlg-anggota-baru" @if(old('user_id')) data-auto @endif>
 <form method="post" action="{{ route('pengguna.anggota.store') }}" class="dlg">@csrf
  <div class="dlg-h"><h3>Tambah anggota</h3><button type="button" class="x" data-close>×</button></div>
  <div class="dlg-b"><div class="fgrid">
   <div class="full"><label>Akun pengguna</label><select name="user_id">@foreach($akunBebas as $a)<option value="{{ $a->id }}">{{ $a->nama }} ({{ $a->email }})</option>@endforeach</select></div>
-  <div><label>No kartu anggota</label><input name="no_kartu_member" maxlength="10" value="{{ old('no_kartu_member') }}" required><div class="hint">Maksimal 10 karakter, harus unik.</div></div>
+  <div class="full"><div class="hint" style="margin:0;padding:10px 12px;background:#f3f4f8;border-radius:8px">Nomor kartu anggota (10 angka acak) dibuat otomatis setelah disimpan dan tidak bisa diinput manual.</div></div>
   <div><label>Limit pinjam (buku)</label><input type="number" name="limit_pinjam_buku" value="{{ old('limit_pinjam_buku', 3) }}" min="1"></div>
   <div><label>Jenis kelamin</label><select name="jenis_kelamin"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></div>
   <div><label>No telepon</label><input name="no_telp" maxlength="13" value="{{ old('no_telp') }}"></div>
@@ -80,7 +80,7 @@
  <form method="post" action="{{ route('pengguna.anggota.update', $m) }}" class="dlg">@csrf @method('PUT')
   <div class="dlg-h"><h3>Ubah anggota: {{ $m->user->nama }}</h3><button type="button" class="x" data-close>×</button></div>
   <div class="dlg-b"><div class="fgrid">
-   <div><label>No kartu anggota</label><input name="no_kartu_member" value="{{ $m->no_kartu_member }}" maxlength="10" required></div>
+   <div><label>No kartu anggota</label><input value="{{ $m->no_kartu_member }}" readonly style="background:#f3f4f6"><div class="hint">Dibuat otomatis, tidak bisa diubah.</div></div>
    <div><label>Limit pinjam (buku)</label><input type="number" name="limit_pinjam_buku" value="{{ $m->limit_pinjam_buku }}" min="1"></div>
    <div><label>Jenis kelamin</label><select name="jenis_kelamin"><option value="L" @selected($m->jenis_kelamin=='L')>Laki-laki</option><option value="P" @selected($m->jenis_kelamin=='P')>Perempuan</option></select></div>
    <div><label>No telepon</label><input name="no_telp" value="{{ $m->no_telp }}" maxlength="13"></div>
