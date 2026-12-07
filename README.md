@@ -1,58 +1,87 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Perpustakaan Digital (Laravel) — overlay kode
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Isi folder ini adalah **kode aplikasi** (model, controller, route, view, seeder) yang dipasang di atas proyek Laravel baru.
+Aplikasi memakai database dari `perpus.sql` apa adanya, tanpa migration.
 
-## About Laravel
-
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
-
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
+## 1. Pasang
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+composer create-project laravel/laravel perpustakaan
+# salin isi folder ini (app, config, database, resources, routes) ke dalam proyek, timpa bila diminta
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## 2. Database
+```bash
+mysql -u root -e "CREATE DATABASE perpus CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+mysql -u root perpus < perpus.sql
+```
+**Jangan** jalankan `php artisan migrate`. Tabel sudah dibuat oleh `perpus.sql`, dan migration bawaan Laravel akan bentrok dengan tabel `users`.
 
-## Contributing
+## 3. `.env`
+```
+APP_TIMEZONE=Asia/Jakarta
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=perpus
+DB_USERNAME=root
+DB_PASSWORD=
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+SESSION_DRIVER=file
+CACHE_STORE=file
+QUEUE_CONNECTION=sync
+```
+`SESSION_DRIVER` dan `CACHE_STORE` harus `file`, karena default `database` membutuhkan tabel `sessions`/`cache` yang tidak ada di `perpus.sql`.
 
-## Code of Conduct
+## 4. Daftarkan middleware role
+Di `bootstrap/app.php`, ubah bagian `withMiddleware`:
+```php
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->alias(['role' => \App\Http\Middleware\RoleMiddleware::class]);
+})
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## 5. Jalankan
+```bash
+php artisan storage:link
+php artisan db:seed --class=PerpusSeeder   # akun & data contoh
+php artisan serve
+```
+Login (password semuanya `password`): `admin@perpus.test`, `petugas@perpus.test`, `anggota@perpus.test`.
 
-## Security Vulnerabilities
+## Hak akses (sesuai wireframe)
+| Peran | Halaman |
+|---|---|
+| Admin | semuanya, termasuk Pengguna dan master data (Penulis, Penerbit, Kategori, Rak) |
+| Petugas | Dashboard, Anggota, Buku, Eksemplar, E-book, Peminjaman, Pengembalian, Denda |
+| Anggota | Katalog buku (+ unduh e-book), Profil & riwayat |
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Aturan bisnis yang diterapkan
+- Peminjaman: lama pinjam dipilih lewat tanggal mulai dan selesai (ada tombol cepat 3/7/14/30 hari, nama hari tampil otomatis; maksimal 60 hari, diatur di `config/perpus.php`).
+- Eksemplar: ubah dan hapus banyak sekaligus. Centang beberapa baris, lalu klik Ubah/Hapus di salah satu baris yang tercentang (labelnya berubah jadi "Ubah (3)" / "Hapus (2)"); berlaku untuk semua yang dicentang, sedangkan baris yang tidak dicentang tetap hanya mengubah/menghapus dirinya sendiri. Setiap ubah dan hapus (satu baris maupun banyak) memunculkan pop-up konfirmasi yang merinci perubahan atau daftar yang dihapus. Aturan: eksemplar yang sedang dipinjam boleh dipindah rak dan diubah kondisinya, tetapi statusnya tidak diubah dan tidak bisa dihapus; yang pernah dipinjam tidak bisa dihapus (relasi database), ubah statusnya ke Perawatan atau kondisinya ke Hilang.
+- Eksemplar: barcode dibuat otomatis berformat **INISIAL-KODE-NOMOR**, mis. `MPE-K7Q-0001`. INISIAL = 3 huruf dari judul; KODE = 3 karakter (huruf/angka) turunan ISBN, stabil dan tampak acak (strip/spasi ISBN diabaikan); NOMOR = urutan 4 digit per buku, melanjutkan nomor terbesar yang sudah ada. Buku berjudul sama tetap berbeda karena ISBN-nya berbeda. Bila dua buku bentrok di inisial+kode, buku yang bentrok memakai 4 karakter kode (lalu 5, ...). Buku yang sudah punya awalan tetap memakainya, walau ISBN diubah kemudian. Aturannya ada di `app/Support/PrefixBarcode.php`. Di form tambah eksemplar, daftar buku dibedakan dengan edisi, tahun, penerbit, dan ISBN, dan ada pratinjau barcode yang akan dibuat. Barcode format lama tetap valid.
+- Peminjaman memakai keranjang: pilih anggota, pilih buku lalu salinannya dari dropdown (tanpa mengetik barcode), tambahkan ke keranjang; satu transaksi bisa banyak buku, dibatasi sisa kuota anggota.
+- Peminjaman (aturan): jumlah eksemplar yang sedang dipinjam + yang diajukan tidak boleh melebihi `members.limit_pinjam_buku`; setiap eksemplar harus `Tersedia` dan `Bagus`. Semuanya dalam satu transaksi DB.
+- Pengembalian per item (Bagus / Rusak / Hilang). Eksemplar Bagus kembali `Tersedia`; Rusak/Hilang menjadi `Perawatan` dengan kondisi sesuai.
+- Pengembalian: pilih anggota lalu transaksinya, centang buku yang kembali; perkiraan denda tampil langsung. Denda: bisa dilunasi banyak sekaligus (centang) atau dicicil per denda.
+- Denda otomatis (tarif di `config/perpus.php`): terlambat per hari per item, rusak, dan hilang. Peminjaman menjadi `selesai` bila semua item sudah kembali.
+- `books.stok_tersedia` dan `total_stok` dihitung ulang dari `eksemplar_buku` setiap ada perubahan.
+- Hapus data memakai soft delete (`deleted_at`) pada users, members, books, authors, publishers.
 
-## License
+## Ganti password
+Semua peran: klik nama di pojok kanan atas navbar → **Ganti password**. Harus mengisi password saat ini; password baru minimal 6 karakter (ubah aturan `min:6` di `PasswordController` bila ingin lebih panjang, dan samakan dengan form Pengguna). Percobaan dibatasi 6 kali per menit.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Catatan
+- Tabel `roles` bersifat tetap (admin, petugas, anggota), jadi tidak ada halaman CRUD-nya; tabelnya dipakai di form Pengguna dan saat login.
+- Teks validasi bawaan Laravel masih berbahasa Inggris. Untuk bahasa Indonesia: `APP_LOCALE=id` dan tambahkan file `lang/id/validation.php`.
+
+Pop-up konfirmasi memakai fungsi `konfirmasi()` di `layouts/app.blade.php`, sehingga bisa dipakai di halaman lain.
+
+## Struktur halaman (digabung per grup)
+| Halaman | Controller | View | Tab (`?tab=`) |
+|---|---|---|---|
+| Pengguna | `PenggunaController` | `pengguna.blade.php` | pengguna, anggota |
+| Koleksi | `KoleksiController` | `koleksi.blade.php` | buku, eksemplar, ebook |
+| Master (admin) | `MasterController` | `master.blade.php` | penulis, penerbit, kategori, rak (menu dropdown) |
+| Transaksi | `TransaksiController` | `transaksi.blade.php` | peminjaman, pengembalian, denda |
+
+Navbar (dengan menu dropdown) dan seluruh gaya tampilan ada di `resources/views/layouts/app.blade.php` (array `$groups` untuk isi menu). Form tambah/ubah tampil sebagai dialog (pop-up).

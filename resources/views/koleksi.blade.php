@@ -60,32 +60,32 @@
 
 {{-- ===================== EKSEMPLAR ===================== --}}
 @elseif($tab === 'eksemplar')
-<div class="ph"><div><h2>Eksemplar buku</h2><p class="sub">Salinan fisik setiap buku. Tambah, ubah, atau hapus banyak sekaligus</p></div>
+<div class="ph"><div><h2>Eksemplar buku</h2><p class="sub">Salinan fisik setiap buku. Centang beberapa baris, lalu klik Ubah atau Hapus di salah satu baris yang tercentang (atau tombol di bawah tabel) untuk menerapkannya ke semua yang dipilih</p></div>
  <button type="button" class="btn" data-open="dlg-eks-baru">+ Tambah eksemplar</button></div>
 
 <dialog id="dlg-eks-baru" @if(old('id_buku') && ! old('_method')) data-auto @endif>
 <form method="post" action="{{ route('koleksi.store', 'eksemplar') }}" class="dlg">@csrf
  <div class="dlg-h"><h3>Tambah eksemplar</h3><button type="button" class="x" data-close>×</button></div>
  <div class="dlg-b"><div class="fgrid">
-  <div class="full"><label>Buku</label><select name="id_buku" id="eks-buku">@foreach($books as $b)<option value="{{ $b->id }}" data-prefix="{{ $prefixBuku[$b->id] ?? '' }}" @selected(old('id_buku')==$b->id)>{{ $b->judul }}</option>@endforeach</select></div>
+  <div class="full"><label>Buku</label>
+   <select name="id_buku" id="eks-buku">@foreach($books as $b)<option value="{{ $b->id }}" data-prefix="{{ $prefixBuku[$b->id] ?? '' }}" data-mulai="{{ $nomorBerikut[$b->id] ?? 1 }}" @selected(old('id_buku')==$b->id)>{{ $labelBuku[$b->id] ?? $b->judul }}</option>@endforeach</select>
+   <div class="hint">Buku yang judulnya sama dibedakan oleh edisi, tahun, penerbit, dan ISBN.</div></div>
   <div><label>Rak</label><select name="id_rak">@foreach($raks as $r)<option value="{{ $r->id }}" @selected(old('id_rak')==$r->id)>{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
   <div><label>Kondisi</label><select name="kondisi">@foreach(['Bagus','Rusak','Hilang'] as $k)<option @selected(old('kondisi')==$k)>{{ $k }}</option>@endforeach</select></div>
   <div><label>Status</label><select name="status">@foreach(['Tersedia','Dipinjam','Perawatan'] as $k)<option @selected(old('status')==$k)>{{ $k }}</option>@endforeach</select></div>
   <div class="full" style="border-top:1px solid var(--line);padding-top:16px"><b>Barcode</b>
-   <div class="hint" style="margin-top:2px">Pilih salah satu: buat otomatis, atau tempel daftar barcode sendiri.</div></div>
-  <div><label>Jumlah salinan</label><input type="number" name="jumlah" min="1" max="500" value="{{ old('jumlah', 1) }}"></div>
-  <div><label>Awalan barcode</label><input name="prefix" id="eks-prefix" maxlength="20" data-edit="{{ old('prefix') !== null ? 1 : 0 }}" value="{{ old('prefix', $books->isNotEmpty() ? ($prefixBuku[$books->first()->id] ?? '') : '') }}"
-   pattern="(?=(?:.*[A-Za-z]){3})[A-Za-z0-9.\/\-]+" title="Minimal 3 huruf. Selain huruf hanya boleh angka, titik, garis miring, atau strip.">
-   <div class="hint">Otomatis dari judul buku, minimal 3 huruf (Merah Putih → MPE-). Satu awalan hanya untuk satu buku: bila sudah dipakai buku lain, otomatis ditambah 1 huruf lagi (MPEU-). Boleh diubah. Contoh jumlah 3: MPE-0001, MPE-0002, MPE-0003.</div></div>
-  <div class="full"><label>Atau tempel daftar barcode</label><textarea name="barcode_manual" rows="4" placeholder="Satu barcode per baris">{{ old('barcode_manual') }}</textarea>
-   <div class="hint">Bila diisi, jumlah dan awalan di atas diabaikan. Maksimal 500 barcode.</div></div>
+   <div class="hint" style="margin-top:2px">Dibuat otomatis: 3 huruf inisial judul, kode dari ISBN, lalu nomor urut per buku (contoh MPE-K7Q-0001). Atau tempel daftar barcode sendiri.</div></div>
+  <div><label>Jumlah salinan</label><input type="number" name="jumlah" id="eks-jumlah" min="1" max="500" value="{{ old('jumlah', 1) }}"></div>
+  <div style="align-self:end"><div class="hint" id="eks-preview" style="margin:0 0 8px"></div></div>
+  <div class="full"><label>Atau tempel daftar barcode</label><textarea name="barcode_manual" id="eks-manual" rows="4" placeholder="Satu barcode per baris">{{ old('barcode_manual') }}</textarea>
+   <div class="hint">Bila diisi, jumlah di atas diabaikan. Maksimal 500 barcode.</div></div>
   @if($raks->isEmpty() || $books->isEmpty())<div class="full hint">Isi dulu data Buku dan Rak (menu Master) sebelum menambah eksemplar.</div>@endif
  </div></div>
  <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn">Simpan eksemplar</button></div>
 </form></dialog>
 
 <form class="bar" method="get"><input type="hidden" name="tab" value="eksemplar">
- <div class="f"><label>Cari eksemplar</label><input name="q" value="{{ request('q') }}" placeholder="Barcode atau judul"></div>
+ <div class="f"><label>Cari eksemplar</label><input name="q" value="{{ request('q') }}" placeholder="Barcode, judul, atau ISBN"></div>
  <button class="btn sec">Cari</button>@if(request('q'))<a class="btn sec" href="{{ route('koleksi', ['tab' => 'eksemplar']) }}">Reset</a>@endif</form>
 
 @if($rows->isEmpty())
@@ -95,20 +95,15 @@
 <div class="panel flush">
 <div class="tw"><table><tr><th style="width:44px"><input type="checkbox" id="eks-semua" aria-label="Pilih semua di halaman ini"></th><th>Barcode</th><th>Buku</th><th>Rak</th><th>Kondisi</th><th>Status</th><th class="acts">Aksi</th></tr>
 @foreach($rows as $e)
-<tr><td><input type="checkbox" class="eks-cek" name="ids[]" value="{{ $e->id }}" aria-label="Pilih {{ $e->kode_barcode }}"></td>
-<td><b>{{ $e->kode_barcode }}</b></td><td>{{ $e->buku->judul }}</td><td>{{ $e->rak->kode_rak }}</td>
+<tr><td><input type="checkbox" class="eks-cek" name="ids[]" value="{{ $e->id }}" data-status="{{ $e->status }}" data-riwayat="{{ $e->riwayat }}" data-kode="{{ $e->kode_barcode }}" data-judul="{{ $e->buku->judul }}" data-rak="{{ $e->rak->kode_rak }}" data-kondisi="{{ $e->kondisi }}" aria-label="Pilih {{ $e->kode_barcode }}"></td>
+<td><b>{{ $e->kode_barcode }}</b></td><td>{{ $e->buku->judul }}<br><small class="muted">ISBN {{ $e->buku->isbn }}</small></td><td>{{ $e->rak->kode_rak }}</td>
 <td><span class="badge {{ ['Bagus'=>'ok','Rusak'=>'warn','Hilang'=>'bad'][$e->kondisi] }}">{{ $e->kondisi }}</span></td>
-<td><span class="badge {{ ['Tersedia'=>'ok','Dipinjam'=>'info','Perawatan'=>'warn'][$e->status] }}">{{ $e->status }}</span></td>
+<td><span class="badge {{ ['Tersedia'=>'ok','Dipinjam'=>'info','Perawatan'=>'warn'][$e->status] }}">{{ $e->status }}</span>@if($e->riwayat > 0)<br><small class="muted">pernah dipinjam {{ $e->riwayat }}×</small>@endif</td>
 <td class="acts">
- <button type="button" class="btn sm sec" data-open="dlg-eks-{{ $e->id }}">Ubah</button>
- <button class="btn sm bad" form="hapus-eks-{{ $e->id }}" onclick="return confirm('Hapus eksemplar ini?')">Hapus</button>
+ <button type="button" class="btn sm sec eks-row-ubah" data-open="dlg-eks-{{ $e->id }}">Ubah</button>
+ <button class="btn sm bad eks-row-hapus" form="hapus-eks-{{ $e->id }}">Hapus</button>
 </td></tr>
 @endforeach</table></div>
-<div class="selbar"><span id="eks-info" class="muted">Belum ada eksemplar yang dipilih.</span>
- <div style="display:flex;gap:8px;flex-wrap:wrap">
-  <button type="button" class="btn sec" id="eks-ubah" data-open="dlg-eks-massal" disabled>Ubah yang dipilih</button>
-  <button class="btn bad" id="eks-hapus" disabled onclick="return confirm('Hapus ' + document.querySelectorAll('.eks-cek:checked').length + ' eksemplar yang dipilih? Yang sedang dipinjam atau punya riwayat peminjaman akan dilewati.')">Hapus yang dipilih</button>
- </div></div>
 <div class="pg">{{ $rows->links() }}</div></div>
 </form>
 
@@ -116,12 +111,12 @@
 @foreach($rows as $e)
 <form id="hapus-eks-{{ $e->id }}" method="post" action="{{ route('koleksi.destroy', ['eksemplar', $e->id]) }}" hidden>@csrf @method('DELETE')</form>
 <dialog id="dlg-eks-{{ $e->id }}" class="sm">
-<form method="post" action="{{ route('koleksi.update', ['eksemplar', $e->id]) }}" class="dlg">@csrf @method('PUT')
+<form method="post" action="{{ route('koleksi.update', ['eksemplar', $e->id]) }}" class="dlg eks-ubah-form" data-nama="{{ $e->kode_barcode }} — {{ $e->buku->judul }}">@csrf @method('PUT')
  <div class="dlg-h"><h3>Ubah eksemplar {{ $e->kode_barcode }}</h3><button type="button" class="x" data-close>×</button></div>
  <div class="dlg-b"><div class="fgrid" style="grid-template-columns:1fr">
-  <div><label>Rak</label><select name="id_rak">@foreach($raks as $r)<option value="{{ $r->id }}" @selected($r->id==$e->id_rak)>{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
-  <div><label>Kondisi</label><select name="kondisi">@foreach(['Bagus','Rusak','Hilang'] as $k)<option @selected($e->kondisi==$k)>{{ $k }}</option>@endforeach</select></div>
-  <div><label>Status</label><select name="status">@foreach(['Tersedia','Dipinjam','Perawatan'] as $k)<option @selected($e->status==$k)>{{ $k }}</option>@endforeach</select></div>
+  <div><label>Rak</label><select name="id_rak" data-label="Rak">@foreach($raks as $r)<option value="{{ $r->id }}" @selected($r->id==$e->id_rak)>{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
+  <div><label>Kondisi</label><select name="kondisi" data-label="Kondisi">@foreach(['Bagus','Rusak','Hilang'] as $k)<option @selected($e->kondisi==$k)>{{ $k }}</option>@endforeach</select></div>
+  <div><label>Status</label><select name="status" data-label="Status">@foreach(['Tersedia','Dipinjam','Perawatan'] as $k)<option @selected($e->status==$k)>{{ $k }}</option>@endforeach</select></div>
  </div></div>
  <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn">Simpan</button></div>
 </form></dialog>
@@ -137,10 +132,10 @@
    <div><label>Rak</label><select name="id_rak" form="form-eks"><option value="">— tidak diubah —</option>@foreach($raks as $r)<option value="{{ $r->id }}">{{ $r->kode_rak }} — {{ $r->nama_rak }}</option>@endforeach</select></div>
    <div><label>Kondisi</label><select name="kondisi" form="form-eks"><option value="">— tidak diubah —</option>@foreach(['Bagus','Rusak','Hilang'] as $k)<option>{{ $k }}</option>@endforeach</select></div>
    <div><label>Status</label><select name="status" form="form-eks"><option value="">— tidak diubah —</option><option>Tersedia</option><option>Perawatan</option></select></div>
-   <div class="hint">Isian yang dibiarkan "tidak diubah" tidak akan dimodifikasi. Eksemplar yang sedang dipinjam hanya bisa dipindah rak; kondisi dan statusnya tidak diubah. Status "Dipinjam" diatur lewat transaksi peminjaman.</div>
+   <div class="hint">Isian yang dibiarkan "tidak diubah" tidak akan dimodifikasi. Eksemplar yang sedang dipinjam hanya bisa diubah rak dan kondisinya; statusnya tidak diubah. Status "Dipinjam" diatur lewat transaksi peminjaman.</div>
   </div>
  </div>
- <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn" form="form-eks" formaction="{{ route('koleksi.eksemplar.ubah-massal') }}">Simpan perubahan</button></div>
+ <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn" id="eks-massal-simpan" form="form-eks" formaction="{{ route('koleksi.eksemplar.ubah-massal') }}">Simpan perubahan</button></div>
 </div>
 </dialog>
 @endif
@@ -148,13 +143,22 @@
 @push('scripts')
 <script>
 (function () {
-  var b = document.getElementById('eks-buku'), p = document.getElementById('eks-prefix');
-  if (!b || !p) return;
-  var diubah = p.dataset.edit === '1';
-  p.addEventListener('input', function () { diubah = true; });
-  function isi() { if (diubah) return; var o = b.options[b.selectedIndex]; if (o) p.value = o.dataset.prefix || ''; }
-  b.addEventListener('change', function () { diubah = false; isi(); });
-  isi();
+  // Pratinjau barcode yang akan dibuat: awalan buku terpilih + nomor urut berikutnya
+  var b = document.getElementById('eks-buku'), j = document.getElementById('eks-jumlah'),
+      pv = document.getElementById('eks-preview'), m = document.getElementById('eks-manual');
+  if (!b || !pv) return;
+  function no(n) { return String(n).padStart(4, '0'); }
+  function tampil() {
+    var o = b.options[b.selectedIndex];
+    if (!o) { pv.textContent = ''; return; }
+    if (m && m.value.trim()) { pv.textContent = 'Memakai daftar barcode yang ditempel.'; return; }
+    var n = Math.max(1, parseInt(j.value, 10) || 1), mulai = parseInt(o.dataset.mulai, 10) || 1, p = o.dataset.prefix || '';
+    pv.textContent = 'Barcode yang dibuat: ' + p + no(mulai) + (n > 1 ? ' s.d. ' + p + no(mulai + n - 1) : '');
+  }
+  b.addEventListener('change', tampil);
+  j.addEventListener('input', tampil);
+  if (m) m.addEventListener('input', tampil);
+  tampil();
 })();
 </script>
 @endpush
@@ -164,19 +168,118 @@
 (function () {
   var f = document.getElementById('form-eks');
   if (!f) return;
-  var info = document.getElementById('eks-info'), ubah = document.getElementById('eks-ubah'), hapus = document.getElementById('eks-hapus'),
-      semua = document.getElementById('eks-semua'), mi = document.getElementById('eks-massal-info');
-  function hitung() {
-    var c = [].slice.call(f.querySelectorAll('.eks-cek')), n = c.filter(function (x) { return x.checked; }).length;
-    info.textContent = n ? n + ' eksemplar dipilih' : 'Belum ada eksemplar yang dipilih.';
-    ubah.disabled = hapus.disabled = n === 0;
-    semua.checked = c.length > 0 && n === c.length;
-    if (mi) mi.textContent = n + ' eksemplar akan diubah.';
+  var semua = document.getElementById('eks-semua'), mi = document.getElementById('eks-massal-info');
+
+  function semuaCek() { return [].slice.call(f.querySelectorAll('.eks-cek')); }
+  function dipilih() { return semuaCek().filter(function (c) { return c.checked; }); }
+  function nama(c) { return c.dataset.kode + ' — ' + c.dataset.judul; }
+  function ringkas(arr, maks) { return arr.length > maks ? arr.slice(0, maks).concat(['… dan ' + (arr.length - maks) + ' lainnya']) : arr; }
+  // Pisahkan yang bisa dihapus dan yang dilewati (sedang/pernah dipinjam)
+  function pilah(sel) {
+    var bisa = [], lewat = [];
+    sel.forEach(function (c) {
+      if (c.dataset.status === 'Dipinjam') lewat.push(c.dataset.kode + ' (sedang dipinjam)');
+      else if (+c.dataset.riwayat > 0) lewat.push(c.dataset.kode + ' (pernah dipinjam)');
+      else bisa.push(c);
+    });
+    return { bisa: bisa, lewat: lewat };
   }
+
+  function hitung() {
+    var sel = dipilih(), n = sel.length, k = pilah(sel), dipinjam = sel.filter(function (c) { return c.dataset.status === 'Dipinjam'; }).length;
+    semuaCek().forEach(function (c) { c.closest('tr').classList.toggle('terpilih', c.checked); });
+    semua.checked = semuaCek().length > 0 && n === semuaCek().length;
+    if (mi) mi.textContent = n + ' eksemplar akan diubah.' + (dipinjam ? ' ' + dipinjam + ' sedang dipinjam: status-nya tidak akan diubah (rak dan kondisi tetap bisa).' : '');
+    // Tombol Ubah/Hapus di baris yang tercentang bersama baris lain berlaku untuk semua yang dicentang
+    [].slice.call(f.querySelectorAll('.eks-row-ubah, .eks-row-hapus')).forEach(function (b) {
+      var massal = b.closest('tr').querySelector('.eks-cek').checked && n >= 2, ubahBtn = b.classList.contains('eks-row-ubah');
+      b.textContent = massal ? (ubahBtn ? 'Ubah (' + n + ')' : 'Hapus (' + k.bisa.length + ')') : (ubahBtn ? 'Ubah' : 'Hapus');
+      b.title = massal ? (ubahBtn ? 'Ubah ' + n + ' eksemplar yang dicentang' : 'Hapus ' + k.bisa.length + ' eksemplar yang dicentang') : '';
+    });
+  }
+
   f.addEventListener('change', function (e) {
-    if (e.target.id === 'eks-semua') { [].slice.call(f.querySelectorAll('.eks-cek')).forEach(function (c) { c.checked = e.target.checked; }); }
+    if (e.target.id === 'eks-semua') { semuaCek().forEach(function (c) { c.checked = e.target.checked; }); }
     if (e.target.id === 'eks-semua' || e.target.classList.contains('eks-cek')) hitung();
   });
+
+  // Tombol Ubah/Hapus per baris
+  f.addEventListener('click', function (e) {
+    var b = e.target.closest('.eks-row-ubah, .eks-row-hapus');
+    if (!b) return;
+    var cek = b.closest('tr').querySelector('.eks-cek'), sel = dipilih();
+    var massal = cek.checked && sel.length >= 2;   // baris ini dicentang bersama baris lain
+
+    if (b.classList.contains('eks-row-ubah')) {
+      if (massal) { e.preventDefault(); e.stopPropagation(); document.getElementById('dlg-eks-massal').showModal(); }
+      return;   // satu baris: pop-up ubah milik baris dibuka oleh penangan umum di layout
+    }
+
+    e.preventDefault();   // semua jalur Hapus melewati pop-up konfirmasi
+    if (!massal) {
+      konfirmasi({
+        judul: 'Hapus eksemplar?',
+        baris: [nama(cek), 'Rak ' + cek.dataset.rak + ' · ' + cek.dataset.kondisi + ' · ' + cek.dataset.status],
+        catatan: 'Tindakan ini tidak bisa dibatalkan.', ya: 'Hapus', bahaya: true
+      }, function () { document.getElementById('hapus-eks-' + cek.value).submit(); });
+      return;
+    }
+    var k = pilah(sel);
+    if (!k.bisa.length) {
+      konfirmasi({
+        judul: 'Tidak ada yang bisa dihapus', baris: ringkas(k.lewat, 10),
+        catatan: 'Eksemplar yang sedang atau pernah dipinjam tidak bisa dihapus. Ubah status atau kondisinya (Perawatan / Hilang) agar tidak dipinjam lagi.', tanpaYa: true
+      });
+      return;
+    }
+    var baris = ['Akan dihapus (' + k.bisa.length + '):'].concat(ringkas(k.bisa.map(nama), 10));
+    if (k.lewat.length) baris = baris.concat(['', 'Dilewati (' + k.lewat.length + '):'], ringkas(k.lewat, 10));
+    konfirmasi({
+      judul: 'Hapus ' + k.bisa.length + ' eksemplar?', baris: baris,
+      catatan: 'Tindakan ini tidak bisa dibatalkan.', ya: 'Hapus ' + k.bisa.length, bahaya: true
+    }, function () { f.submit(); });
+  });
+
+  // Simpan perubahan banyak eksemplar (dari pop-up "Ubah eksemplar terpilih")
+  var simpan = document.getElementById('eks-massal-simpan');
+  if (simpan) simpan.addEventListener('click', function (e) {
+    e.preventDefault();
+    var dlg = document.getElementById('dlg-eks-massal'), sel = dipilih(), baris = [];
+    [['id_rak', 'Rak'], ['kondisi', 'Kondisi'], ['status', 'Status']].forEach(function (x) {
+      var s = dlg.querySelector('select[name="' + x[0] + '"]');
+      if (s.value) baris.push(x[1] + ' → ' + s.options[s.selectedIndex].textContent.trim());
+    });
+    if (!baris.length) {
+      konfirmasi({ judul: 'Belum ada yang diubah', baris: ['Pilih rak, kondisi, atau status yang ingin diubah.'], tanpaYa: true });
+      return;
+    }
+    var dipinjam = sel.filter(function (c) { return c.dataset.status === 'Dipinjam'; }).length;
+    konfirmasi({
+      judul: 'Ubah ' + sel.length + ' eksemplar?',
+      baris: ['Perubahan:'].concat(baris, ['', 'Eksemplar yang diubah:'], ringkas(sel.map(nama), 10)),
+      catatan: (dipinjam && dlg.querySelector('select[name="status"]').value) ? dipinjam + ' eksemplar sedang dipinjam: status-nya tidak diubah.' : '',
+      ya: 'Ya, ubah ' + sel.length
+    }, function () { f.action = simpan.getAttribute('formaction'); f.submit(); });
+  });
+
+  // Simpan perubahan satu eksemplar (pop-up "Ubah eksemplar ...") dengan konfirmasi
+  document.addEventListener('submit', function (e) {
+    var fm = e.target;
+    if (!fm.classList || !fm.classList.contains('eks-ubah-form')) return;
+    e.preventDefault();
+    var perubahan = [];
+    [].slice.call(fm.querySelectorAll('select')).forEach(function (s) {
+      var asli = [].slice.call(s.options).filter(function (o) { return o.defaultSelected; })[0];
+      var lama = asli ? asli.textContent.trim() : '', baru = s.options[s.selectedIndex].textContent.trim();
+      if (lama !== baru) perubahan.push(s.dataset.label + ': ' + lama + ' → ' + baru);
+    });
+    if (!perubahan.length) {
+      konfirmasi({ judul: 'Tidak ada perubahan', baris: ['Belum ada isian yang diubah.'], tanpaYa: true });
+      return;
+    }
+    konfirmasi({ judul: 'Simpan perubahan?', baris: [fm.dataset.nama].concat(perubahan), ya: 'Ya, simpan' }, function () { fm.submit(); });
+  }, true);
+
   hitung();
 })();
 </script>

@@ -49,6 +49,8 @@ a{color:var(--pri)}h2,h3{margin:0}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-bottom:20px}
 .stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
 .stat span{color:var(--mut);font-size:12.5px}.stat b{display:block;font-size:26px;line-height:1.2;margin-top:2px}
+.terpilih td{background:#f4f6ff}
+.kf-isi div{padding:2px 0}.kf-isi .sp{padding:4px 0}
 .kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0f1f5}.kv:last-child{border:0}
 .info{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px 20px}
 .info label{margin-bottom:1px}
@@ -83,6 +85,7 @@ textarea{min-height:84px;resize:vertical}select[multiple]{min-height:120px}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border:1px solid transparent;border-radius:8px;background:var(--pri);color:#fff;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;line-height:1.2;white-space:nowrap}
 .btn:hover{background:var(--prid)}
 .btn.sec{background:#fff;color:#374151;border-color:#d5d9e2}.btn.sec:hover{background:#f3f4f6}
+.btn.danger{background:#dc2626}.btn.danger:hover{background:#b91c1c}
 .btn.bad{background:#fff;color:var(--bad);border-color:#fecaca}.btn.bad:hover{background:#fef2f2}
 .btn.sm{padding:5px 11px;font-size:12.5px}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
@@ -235,12 +238,35 @@ dialog::backdrop{background:rgba(17,24,39,.5)}
  </div>
  <div class="dlg-f"><button type="button" class="btn sec" data-close>Batal</button><button class="btn">Simpan password</button></div>
 </form></dialog>
+<dialog id="dlg-konfirm" class="sm">
+<div class="dlg">
+ <div class="dlg-h"><h3 id="kf-judul">Konfirmasi</h3><button type="button" class="x" data-close>×</button></div>
+ <div class="dlg-b"><div id="kf-isi" class="kf-isi"></div></div>
+ <div class="dlg-f"><button type="button" class="btn sec" id="kf-batal" data-close>Batal</button><button type="button" class="btn" id="kf-ya">Ya</button></div>
+</div>
+</dialog>
 <main class="wrap">
   @if(session('ok'))<div class="flash ok">{{ session('ok') }}</div>@endif
   @if($errors->any())<div class="flash err">@foreach($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
   @yield('content')
 </main>
 <script>
+window.konfirmasi = function (o, ya) {
+  // Pop-up konfirmasi: o = { judul, baris: [teks...], catatan, ya: 'label', bahaya: true, tanpaYa: true }; ya = fungsi bila disetujui
+  var dlg = document.getElementById('dlg-konfirm'), isi = document.getElementById('kf-isi'), btn = document.getElementById('kf-ya');
+  document.getElementById('kf-judul').textContent = o.judul || 'Konfirmasi';
+  isi.innerHTML = '';
+  (o.baris || []).forEach(function (t) {
+    var d = document.createElement('div'); if (t === '') d.className = 'sp'; d.textContent = t; isi.appendChild(d);
+  });
+  if (o.catatan) { var c = document.createElement('div'); c.className = 'hint'; c.style.marginTop = '10px'; c.textContent = o.catatan; isi.appendChild(c); }
+  btn.textContent = o.ya || 'Ya';
+  btn.className = 'btn' + (o.bahaya ? ' danger' : '');
+  btn.style.display = o.tanpaYa ? 'none' : '';
+  document.getElementById('kf-batal').textContent = o.tanpaYa ? 'Tutup' : 'Batal';
+  btn.onclick = function () { dlg.close(); if (ya) ya(); };
+  dlg.showModal();
+};
 document.addEventListener('click', function (e) {
   var o = e.target.closest('[data-open]');
   if (o) { document.querySelectorAll('.dd.open').forEach(function (x) { x.classList.remove('open'); }); document.getElementById(o.dataset.open).showModal(); return; }
