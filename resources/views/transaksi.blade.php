@@ -7,11 +7,19 @@
 <div class="ph">
   <div>
     <h2>Peminjaman Buku</h2>
-    <p class="sub">Ikuti 3 langkah sederhana: pilih anggota &amp; lama pinjam, pilih buku, lalu simpan.</p>
+    <p class="sub">
+      @if($formBaru)
+        Ikuti 3 langkah sederhana: pilih anggota &amp; lama pinjam, pilih buku, lalu simpan.
+      @elseif($detail)
+        Rincian transaksi peminjaman {{ $detail->kode_transaksi }}.
+      @else
+        Kelola transaksi peminjaman buku dan pantau status pengembalian.
+      @endif
+    </p>
   </div>
   @if($formBaru)
   <a class="btn sec" href="{{ route('transaksi', ['tab' => 'peminjaman']) }}">Tutup form</a>
-  @else
+  @elseif(!$detail)
   <a class="btn" href="{{ route('transaksi', ['tab' => 'peminjaman', 'baru' => 1]) }}">+ Peminjaman baru</a>
   @endif
 </div>
@@ -116,9 +124,7 @@
 </form>
 
 <script type="application/json" id="pj-init">
-  {
-    !!json_encode(array_map('intval', (array) old('eksemplar', []))) !!
-  }
+  {!! json_encode(array_map('intval', (array) old('eksemplar', []))) !!}
 </script>
 @push('scripts')
 <script>
@@ -312,17 +318,16 @@
   })();
 </script>
 @endpush
-@endif
 
-@if($detail)
-<div class="panel">
+@elseif($detail)
+<div class="panel" id="panel-peminjaman">
   <div class="ph" style="margin-bottom:14px">
     <div>
       <h3 style="font-size:17px">{{ $detail->kode_transaksi }}</h3>
       <p class="sub">Dilayani oleh {{ $detail->petugas->nama }}</p>
     </div>
-    <div style="display:flex;gap:8px">@if($detail->status == 'aktif')<a class="btn sm" href="{{ route('transaksi', ['tab' => 'pengembalian', 'peminjaman' => $detail->id]) }}">Proses pengembalian</a>@endif
-      <a class="btn sm sec" href="{{ route('transaksi', ['tab' => 'peminjaman']) }}">Tutup</a>
+    <div style="display:flex;gap:8px">
+      <a class="btn sm sec" href="{{ route('transaksi', ['tab' => 'peminjaman']) }}">Kembali</a>
     </div>
   </div>
   <div class="info" style="margin-bottom:16px">
@@ -351,8 +356,8 @@
     </table>
   </div>
 </div>
-@endif
 
+@else
 <form class="bar" method="get"><input type="hidden" name="tab" value="peminjaman">
   <div class="f"><label>Cari</label><input name="q" value="{{ request('q') }}" placeholder="Kode atau nama anggota"></div>
   <div class="f" style="max-width:180px;min-width:150px"><label>Status</label><select name="status">
@@ -374,21 +379,24 @@
         <th>Jatuh tempo</th>
         <th>Buku</th>
         <th>Status</th>
+        <th>Aksi</th>
       </tr>
       @foreach($rows as $p)
       <tr>
-        <td><a href="{{ route('transaksi', ['tab' => 'peminjaman', 'lihat' => $p->id]) }}"><b>{{ $p->kode_transaksi }}</b></a></td>
+        <td><b>{{ $p->kode_transaksi }}</b></td>
         <td>{{ $p->member->user->nama }}</td>
         <td>{{ $p->tgl_pinjam->format('d M Y') }}</td>
         <td>{{ $p->tgl_jatuh_tempo->format('d M Y') }}</td>
         <td>{{ $p->details_count }} buku</td>
         <td><span class="badge {{ $p->status=='aktif' ? 'warn' : 'ok' }}">{{ $p->status }}</span></td>
+        <td><a class="btn sm sec" href="{{ route('transaksi', ['tab' => 'peminjaman', 'lihat' => $p->id]) }}">Lihat</a></td>
       </tr>
       @endforeach
     </table>
   </div>@endif
   <div class="pg">{{ $rows->links() }}</div>
 </div>
+@endif
 
 {{-- ===================== PENGEMBALIAN ===================== --}}
 @elseif($tab === 'pengembalian')
