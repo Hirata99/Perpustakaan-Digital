@@ -64,14 +64,13 @@ class PenggunaController extends Controller
             'status'   => ['required', 'in:active,inactive'],
         ]);
 
+        // Admin hanya boleh ada 1: tolak dengan pesan yang jelas, jangan diam-diam diubah jadi petugas
         $selectedRole = Role::find($data['role_id']);
-
-        // Admin hanya boleh ada 1; jika dipilih admin saat sudah ada, arahkan ke petugas
-        if ($selectedRole?->role === 'admin') {
-            $adminExists = User::whereHas('role', fn ($q) => $q->where('role', 'admin'))->exists();
-            if ($adminExists && $petugasRoleId) {
-                $data['role_id'] = $petugasRoleId;
-            }
+        if ($selectedRole?->role === 'admin'
+            && User::whereHas('role', fn ($q) => $q->where('role', 'admin'))->exists()) {
+            return back()
+                ->withErrors(['role_id' => 'Akun admin hanya boleh ada 1.'])
+                ->withInput($request->except('password'));
         }
 
         User::create($data);
@@ -153,6 +152,13 @@ class PenggunaController extends Controller
         $member->update($data);
 
         return $this->kembali('anggota', 'Anggota diperbarui.');
+    }
+
+    public function destroyAnggota(Member $member)
+    {
+        $member->delete(); // soft delete
+
+        return $this->kembali('anggota', 'Anggota dihapus.');
     }
 
     public function destroyUser(User $user)

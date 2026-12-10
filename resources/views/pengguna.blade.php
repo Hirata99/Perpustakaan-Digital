@@ -30,12 +30,16 @@
 </div>
 
 @unless($lihatArsip)
-<dialog id="dlg-user-baru" class="sm" @if(old('nama') && ! old('_edit')) data-auto @endif>
+<dialog id="dlg-user-baru" class="sm" @if(old('_form') === 'baru') data-auto @endif>
     <form method="post" action="{{ route('pengguna.user.store') }}" class="dlg">@csrf
+        <input type="hidden" name="_form" value="baru">
         <div class="dlg-h">
             <h3>Tambah pengguna</h3><button type="button" class="x" data-close>×</button>
         </div>
         <div class="dlg-b">
+            @if(old('_form') === 'baru' && $errors->has('role_id'))
+                <div class="flash err" style="margin-bottom:14px">{{ $errors->first('role_id') }}</div>
+            @endif
             <div class="fgrid" style="grid-template-columns:1fr">
                 <div><label>Nama</label><input name="nama" value="{{ old('nama') }}" required></div>
                 <div><label>Email</label><input type="email" name="email" value="{{ old('email') }}" required></div>
