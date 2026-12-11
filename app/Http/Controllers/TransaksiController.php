@@ -195,7 +195,7 @@ class TransaksiController extends Controller
                 match ($in['status']) {
                     'Dikembalikan Bagus' => $d->eksemplar->update(['kondisi' => 'Bagus', 'status' => 'Tersedia']),
                     'Dikembalikan Rusak' => $d->eksemplar->update(['kondisi' => 'Rusak', 'status' => 'Perawatan']),
-                    'Dinyatakan Hilang'  => $d->eksemplar->update(['kondisi' => 'Hilang', 'status' => 'Perawatan']),
+                    'Dinyatakan Hilang'  => $d->eksemplar->update(['kondisi' => 'Hilang', 'status' => 'Hilang']),
                 };
 
                 // Denda otomatis (rumus yang sama dipakai untuk pratinjau di halaman)
