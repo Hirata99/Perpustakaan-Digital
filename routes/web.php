@@ -43,6 +43,8 @@ Route::middleware('auth')->group(function () {
 
         // Koleksi: buku, eksemplar, e-book
         Route::get('/koleksi', [KoleksiController::class, 'index'])->name('koleksi');
+        Route::get('/koleksi/buku/tambah', [KoleksiController::class, 'createBuku'])->name('koleksi.buku.create');
+        Route::get('/koleksi/buku/{id}/ubah', [KoleksiController::class, 'editBuku'])->whereNumber('id')->name('koleksi.buku.edit');
         Route::post('/koleksi/eksemplar/ubah-massal', [KoleksiController::class, 'ubahMassal'])->name('koleksi.eksemplar.ubah-massal');
         Route::post('/koleksi/eksemplar/hapus-massal', [KoleksiController::class, 'hapusMassal'])->name('koleksi.eksemplar.hapus-massal');
         Route::prefix('/koleksi/{tab}')->whereIn('tab', ['buku', 'eksemplar', 'ebook'])->group(function () {
@@ -50,7 +52,7 @@ Route::middleware('auth')->group(function () {
             Route::put('/{id}', [KoleksiController::class, 'update'])->whereNumber('id')->name('koleksi.update');
             Route::delete('/{id}', [KoleksiController::class, 'destroy'])->whereNumber('id')->name('koleksi.destroy');
         });
-
+        
         // Transaksi: peminjaman, pengembalian, denda
         Route::controller(TransaksiController::class)->prefix('transaksi')->group(function () {
             Route::get('/', 'index')->name('transaksi');

@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Cache;
 
 /** Satu halaman, tiga tab: Buku, Eksemplar, E-book. (Master data ada di MasterController.) */
 class KoleksiController extends Controller
@@ -87,12 +88,44 @@ class KoleksiController extends Controller
     {
         $this->cek($tab);
 
-        return redirect()->route('koleksi', ['tab' => $tab])->with('ok', $this->simpan($request, $tab, null));
+        if ($tab === 'buku') {
+            $hasil = $this->validasiBukuManual($request, null);
+            if (! empty($hasil['errors'])) {
+                return back()
+                    ->withInput()
+                    ->with('pesan_validasi', $hasil['errors']);
+            }
+            $simpan = $this->simpanBukuDenganData($request, $hasil['data'], null);
+            if (is_array($simpan)) {
+                return back()
+                    ->withInput()
+                    ->with('pesan_validasi', $simpan);
+            }
+
+            return redirect()->route('koleksi', ['tab' => 'buku'])->with('ok', $simpan);
+        }
     }
 
     public function update(Request $request, string $tab, int $id)
     {
         $this->cek($tab);
+
+        if ($tab === 'buku') {
+            $hasil = $this->validasiBukuManual($request, $id);
+            if (! empty($hasil['errors'])) {
+                return back()
+                    ->withInput()
+                    ->with('pesan_validasi', $hasil['errors']);
+            }
+            $simpan = $this->simpanBukuDenganData($request, $hasil['data'], $id);
+            if (is_array($simpan)) {
+                return back()
+                    ->withInput()
+                    ->with('pesan_validasi', $simpan);
+            }
+
+            return redirect()->route('koleksi', ['tab' => 'buku'])->with('ok', $simpan);
+        }
 
         return redirect()->route('koleksi', ['tab' => $tab])->with('ok', $this->simpan($request, $tab, $id));
     }
@@ -276,48 +309,183 @@ class KoleksiController extends Controller
 
     /* ---------- Buku ---------- */
 
-    private function simpanBuku(Request $request, ?int $id): string
+    private function validasiBukuManual(Request $request, ?int $id): array
     {
-        $data = $request->validate([
-            'judul'          => ['required', 'max:255'],
-            'isbn'           => ['required', 'max:20', Rule::unique('books', 'isbn')->ignore($id)],
-            'tahun_terbit'   => ['required', 'integer', 'between:1900,'.(date('Y') + 1)],
-            'publisher_id'   => ['required', 'exists:publishers,id'],
-            'edisi'          => ['nullable', 'max:100'],
-            'jumlah_halaman' => ['required', 'integer', 'min:1'],
-            'bahasa'         => ['nullable', 'max:50'],
-            'sinopsis'       => ['nullable'],
-            'cover'          => ['nullable', 'image', 'max:2048'],
-            'penulis'        => ['required', 'array', 'min:1'],
-            'penulis.*'      => ['exists:authors,id'],
-            'kategori'       => ['required', 'array', 'min:1'],
-            'kategori.*'     => ['exists:categories,id'],
-        ]);
+        $gagal = [];
+
+        $judul = trim((string) $request->input('judul', ''));
+        if ($judul === '') {
+            $gagal['judul'] = 'Judul buku wajib diisi.';
+        } elseif (mb_strlen($judul) > 255) {
+            $gagal['judul'] = 'Judul buku maksimal 255 karakter.';
+        }
+
+        $isbn = trim((string) $request->input('isbn', ''));
+        if ($isbn === '') {
+            $gagal['isbn'] = 'ISBN wajib diisi.';
+        } elseif (! preg_match('/^[0-9-]{1,13}$/', $isbn)) {
+            $gagal['isbn'] = 'ISBN maksimal 13 karakter dan hanya boleh berisi angka serta tanda hubung (-).';
+        } elseif (Book::where('isbn', $isbn)->when($id, fn ($q) => $q->where('id', '!=', $id))->exists()) {
+            $gagal['isbn'] = 'ISBN ini sudah terdaftar pada buku lain.';
+        }
+
+        $tahun = $request->input('tahun_terbit');
+        $batasTahun = (int) date('Y') + 1;
+        if ($tahun === null || $tahun === '') {
+            $gagal['tahun_terbit'] = 'Tahun terbit wajib diisi.';
+        } elseif (! is_numeric($tahun) || (int) $tahun < 1900 || (int) $tahun > $batasTahun) {
+            $gagal['tahun_terbit'] = "Tahun terbit harus antara 1900 sampai {$batasTahun}.";
+        }
+
+        $publisherId = $request->input('publisher_id');
+        if ($publisherId === null || $publisherId === '') {
+            $gagal['publisher_id'] = 'Pilih penerbit terlebih dahulu.';
+        } elseif (! Publisher::whereKey($publisherId)->exists()) {
+            $gagal['publisher_id'] = 'Penerbit yang dipilih tidak valid.';
+        }
+
+        $halaman = $request->input('jumlah_halaman');
+        if ($halaman === null || $halaman === '') {
+            $gagal['jumlah_halaman'] = 'Jumlah halaman wajib diisi.';
+        } elseif (! is_numeric($halaman) || (int) $halaman < 1) {
+            $gagal['jumlah_halaman'] = 'Jumlah halaman minimal 1.';
+        }
+
+        $edisi = $request->input('edisi');
+        if ($edisi !== null && $edisi !== '' && mb_strlen((string) $edisi) > 100) {
+            $gagal['edisi'] = 'Edisi maksimal 100 karakter.';
+        }
+
+        $bahasa = $request->input('bahasa');
+        if ($bahasa !== null && $bahasa !== '' && mb_strlen((string) $bahasa) > 50) {
+            $gagal['bahasa'] = 'Bahasa maksimal 50 karakter.';
+        }
+
+        $penulis = array_values(array_unique(array_filter(
+            (array) $request->input('penulis', []),
+            fn ($v) => $v !== null && $v !== ''
+        )));
+        if (count($penulis) === 0) {
+            $gagal['penulis'] = 'Pilih minimal satu penulis.';
+        } elseif (Author::whereIn('id', $penulis)->count() !== count($penulis)) {
+            $gagal['penulis'] = 'Ada pilihan penulis yang tidak valid.';
+        }
+
+        $kategori = array_values(array_unique(array_filter(
+            (array) $request->input('kategori', []),
+            fn ($v) => $v !== null && $v !== ''
+        )));
+        if (count($kategori) === 0) {
+            $gagal['kategori'] = 'Pilih minimal satu kategori.';
+        } elseif (Category::whereIn('id', $kategori)->count() !== count($kategori)) {
+            $gagal['kategori'] = 'Ada pilihan kategori yang tidak valid.';
+        }
+
+        if ($request->hasFile('cover')) {
+            $cover = $request->file('cover');
+            $eks = strtolower($cover->getClientOriginalExtension());
+            if (! $cover->isValid() || ! in_array($eks, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+                $gagal['cover'] = 'File cover harus berupa gambar (JPG, PNG, WebP, atau GIF).';
+            } elseif ($cover->getSize() > 2 * 1024 * 1024) {
+                $gagal['cover'] = 'Ukuran file cover maksimal 2 MB.';
+            }
+        }
+
+        return [
+            'errors' => $gagal,
+            'data'   => [
+                'judul'          => $judul,
+                'isbn'           => $isbn,
+                'tahun_terbit'   => is_numeric($tahun) ? (int) $tahun : 0,
+                'publisher_id'   => is_numeric($publisherId) ? (int) $publisherId : null,
+                'edisi'          => $edisi !== null && $edisi !== '' ? trim((string) $edisi) : null,
+                'jumlah_halaman' => is_numeric($halaman) ? (int) $halaman : 0,
+                'bahasa'         => $bahasa !== null && $bahasa !== '' ? trim((string) $bahasa) : null,
+                'sinopsis'       => $request->input('sinopsis'),
+                'penulis'        => array_map('intval', $penulis),
+                'kategori'       => array_map('intval', $kategori),
+            ],
+        ];
+    }
+
+    private function simpanBukuDenganData(Request $request, array $data, ?int $id): string|array
+    {
+        $isbnKey = trim((string) ($data['isbn'] ?? ''));
+        $judulKey = mb_strtolower(trim((string) ($data['judul'] ?? '')));
+        $modeKey = $id ? 'update:' . $id : 'create';
+        $userKey = auth()->id() ?? 'guest';
+        $lockKey = "koleksi_buku:{$userKey}:{$modeKey}:" . md5($isbnKey . '|' . $judulKey);
+
+        $lock = Cache::lock($lockKey, 5);
+
+        if (! $lock->get()) {
+            return [
+                'judul' => 'Permintaan penyimpanan sedang diproses, mohon tunggu sebentar dan jangan klik tombol simpan berulang.',
+            ];
+        }
 
         $payload = collect($data)->only([
             'judul', 'isbn', 'tahun_terbit', 'publisher_id', 'edisi', 'jumlah_halaman', 'bahasa', 'sinopsis',
         ])->all();
 
-        DB::transaction(function () use ($request, $data, $payload, $id) {
-            $book = $id ? Book::findOrFail($id) : null;
+        try {
+            DB::transaction(function () use ($request, $data, $payload, $id) {
+                $book = $id ? Book::findOrFail($id) : null;
 
-            if ($request->hasFile('cover')) {
-                if ($book && $book->cover_image) {
-                    Storage::disk('public')->delete($book->cover_image);
+                if ($request->hasFile('cover')) {
+                    if ($book && $book->cover_image) {
+                        Storage::disk('public')->delete($book->cover_image);
+                    }
+                    $payload['cover_image'] = $request->file('cover')->store('covers', 'public');
                 }
-                $payload['cover_image'] = $request->file('cover')->store('covers', 'public');
-            }
 
-            if ($book) {
-                $book->update($payload);
-            } else {
-                $book = Book::create($payload + ['cover_image' => '']);
-            }
-            $book->authors()->sync($data['penulis']);
-            $book->categories()->sync($data['kategori']);
-        });
+                if ($book) {
+                    $book->update($payload);
+                } else {
+                    $book = Book::create($payload + ['cover_image' => '']);
+                }
+                $book->authors()->sync($data['penulis']);
+                $book->categories()->sync($data['kategori']);
+            });
+        } finally {
+            optional($lock)->release();
+        }
 
         return $id ? 'Buku diperbarui.' : 'Buku ditambahkan. Tambahkan eksemplarnya di tab Eksemplar.';
+    }
+
+    private function simpanBuku(Request $request, ?int $id): string
+    {
+        $hasil = $this->validasiBukuManual($request, $id);
+        if (! empty($hasil['errors'])) {
+            throw ValidationException::withMessages($hasil['errors']);
+        }
+
+        return $this->simpanBukuDenganData($request, $hasil['data'], $id);
+    }
+
+    private function dataFormBuku(Book $book): array
+    {
+        return [
+            'edit'                => $book,
+            'publishers'          => Publisher::orderBy('nama_penerbit')->get(),
+            'authors'             => Author::orderBy('nama_penulis')->get(),
+            'categories'          => Category::orderBy('nama_kategori')->get(),
+            'selectedAuthorIds'   => $book->exists ? $book->authors->pluck('id')->map(fn ($v) => (string) $v)->all() : [],
+            'selectedCategoryIds' => $book->exists ? $book->categories->pluck('id')->map(fn ($v) => (string) $v)->all() : [],
+        ];
+    }
+
+    public function createBuku()
+    {
+        return view('koleksi.buku-form', $this->dataFormBuku(new Book()));
+    }
+
+    public function editBuku(int $id)
+    {
+        $book = Book::with(['authors', 'categories'])->findOrFail($id);
+
+        return view('koleksi.buku-form', $this->dataFormBuku($book));
     }
 
     /* ---------- Eksemplar ---------- */
