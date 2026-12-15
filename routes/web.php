@@ -22,7 +22,7 @@ Route::middleware('auth')->group(function () {
     // Setelah login: anggota ke katalog, admin/petugas ke dashboard
     Route::get('/', fn () => redirect()->route(auth()->user()->hasRole('anggota') ? 'katalog.index' : 'dashboard'))->name('home');
 
-    // Semua peran
+    // Semua peran yang terautentikasi
     Route::put('/password', [PasswordController::class, 'update'])->middleware('throttle:6,1')->name('password.update');
     Route::get('/katalog', [KatalogController::class, 'index'])->name('katalog.index');
     Route::get('/katalog/{book}', [KatalogController::class, 'show'])->name('katalog.show');
@@ -35,7 +35,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:admin,petugas')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-        // Pengguna: tab pengguna (admin) + anggota
+        // Pengguna: anggota
         Route::get('/pengguna', [PenggunaController::class, 'index'])->name('pengguna');
         Route::post('/pengguna/anggota', [PenggunaController::class, 'storeAnggota'])->name('pengguna.anggota.store');
         Route::put('/pengguna/anggota/{member}', [PenggunaController::class, 'updateAnggota'])->name('pengguna.anggota.update');
@@ -52,11 +52,13 @@ Route::middleware('auth')->group(function () {
         });
 
         // Transaksi: peminjaman, pengembalian, denda
-        Route::get('/transaksi', [TransaksiController::class, 'index'])->name('transaksi');
-        Route::post('/transaksi/peminjaman', [TransaksiController::class, 'storePeminjaman'])->name('transaksi.peminjaman.store');
-        Route::post('/transaksi/pengembalian', [TransaksiController::class, 'storePengembalian'])->name('transaksi.pengembalian.store');
-        Route::post('/transaksi/denda/bayar', [TransaksiController::class, 'bayarDendaBanyak'])->name('transaksi.denda.bayar-banyak');
-        Route::post('/transaksi/denda/{denda}/bayar', [TransaksiController::class, 'bayarDenda'])->name('transaksi.denda.bayar');
+        Route::controller(TransaksiController::class)->prefix('transaksi')->group(function () {
+            Route::get('/', 'index')->name('transaksi');
+            Route::post('/peminjaman', 'storePeminjaman')->name('transaksi.peminjaman.store');
+            Route::post('/pengembalian', 'storePengembalian')->name('transaksi.pengembalian.store');
+            Route::post('/denda/bayar', 'bayarDendaBanyak')->name('transaksi.denda.bayar-banyak');
+            Route::post('/denda/{denda}/bayar', 'bayarDenda')->name('transaksi.denda.bayar');
+        });
     });
 
     // Admin saja: kelola akun pengguna dan master data
@@ -64,13 +66,13 @@ Route::middleware('auth')->group(function () {
         Route::get('/master', [MasterController::class, 'index'])->name('master');
         Route::prefix('/master/{tab}')->whereIn('tab', ['penulis', 'penerbit', 'kategori', 'rak'])->group(function () {
             Route::post('/', [MasterController::class, 'store'])->name('master.store');
-            Route::put('/{id}', [MasterController::class, 'update'])->name('master.update');
-            Route::delete('/{id}', [MasterController::class, 'destroy'])->name('master.destroy');
+            Route::put('/{id}', [MasterController::class, 'update'])->whereNumber('id')->name('master.update');
+            Route::delete('/{id}', [MasterController::class, 'destroy'])->whereNumber('id')->name('master.destroy');
         });
 
         Route::post('/pengguna/user', [PenggunaController::class, 'storeUser'])->name('pengguna.user.store');
         Route::put('/pengguna/user/{user}', [PenggunaController::class, 'updateUser'])->name('pengguna.user.update');
         Route::delete('/pengguna/user/{user}', [PenggunaController::class, 'destroyUser'])->name('pengguna.user.destroy');
-        Route::post('/pengguna/user/{id}/restore', [PenggunaController::class, 'restoreUser'])->name('pengguna.user.restore');
+        Route::post('/pengguna/user/{id}/restore', [PenggunaController::class, 'restoreUser'])->whereNumber('id')->name('pengguna.user.restore');
     });
 });

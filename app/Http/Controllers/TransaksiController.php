@@ -28,37 +28,56 @@ class TransaksiController extends Controller
             $formBaru = $request->boolean('baru') || $request->old('id_member') !== null;
 
             $data += [
-                'rows' => Peminjaman::with('member.user')->withCount('details')
+                'rows' => Peminjaman::with('member.user')
+                    ->withCount('details')
                     ->when($request->status, fn ($q, $s) => $q->where('status', $s))
                     ->when($request->q, fn ($q, $s) => $q->where(fn ($w) => $w->where('kode_transaksi', 'like', "%$s%")
                         ->orWhereHas('member.user', fn ($u) => $u->where('nama', 'like', "%$s%"))))
-                    ->orderByDesc('id')->paginate(10)->withQueryString(),
+                    ->orderByDesc('id')
+                    ->paginate(10)
+                    ->withQueryString(),
                 'detail' => $request->lihat
                     ? Peminjaman::with(['member.user', 'petugas', 'details.eksemplar.buku', 'details.detailPengembalian.denda'])->find($request->lihat)
                     : null,
                 'formBaru' => $formBaru,
-                'lama'     => config('perpus.lama_pinjam_hari'),
+                'lama'     => (int) config('perpus.lama_pinjam_hari', 7),
             ];
 
             if ($formBaru) {
-                // Jumlah buku yang sedang dipinjam tiap anggota, untuk menghitung sisa kuota
                 $data['dipinjam'] = DetailPeminjaman::where('detail_peminjaman.status', 'dipinjam')
                     ->join('peminjaman', 'peminjaman.id', '=', 'detail_peminjaman.id_peminjaman')
-                    ->selectRaw('peminjaman.id_member as m, count(*) as n')->groupBy('peminjaman.id_member')->pluck('n', 'm');
-                $data['members'] = Member::with('user')->get()->sortBy('user.nama')->values();
+                    ->selectRaw('peminjaman.id_member as m, count(*) as n')
+                    ->groupBy('peminjaman.id_member')
+                    ->pluck('n', 'm');
+
+                $data['members'] = Member::with('user')
+                    ->get()
+                    ->sortBy(fn ($m) => $m->user?->nama ?? '')
+                    ->values();
+
                 $data['tersedia'] = Eksemplar::with(['buku', 'rak'])
-                    ->where('status', 'Tersedia')->where('kondisi', 'Bagus')->get()
-                    ->sortBy(fn ($e) => $e->buku->judul.'|'.$e->kode_barcode)->values();
+                    ->where('status', 'Tersedia')
+                    ->where('kondisi', 'Bagus')
+                    ->get()
+                    ->sortBy(fn ($e) => ($e->buku?->judul ?? '').'|'.$e->kode_barcode)
+                    ->values();
             }
         } elseif ($tab === 'pengembalian') {
             $data += [
-                'rows'  => Pengembalian::with('peminjaman.member.user', 'petugas')->withCount('details')->orderByDesc('id')->paginate(10)->withQueryString(),
+                'rows' => Pengembalian::with('peminjaman.member.user', 'petugas')
+                    ->withCount('details')
+                    ->orderByDesc('id')
+                    ->paginate(10)
+                    ->withQueryString(),
                 'aktif' => Peminjaman::with('member.user')
                     ->withCount(['details as item_aktif' => fn ($q) => $q->where('status', 'dipinjam')])
-                    ->where('status', 'aktif')->orderBy('tgl_jatuh_tempo')->get(),
+                    ->where('status', 'aktif')
+                    ->orderBy('tgl_jatuh_tempo')
+                    ->get(),
                 'pilih' => $request->peminjaman
                     ? Peminjaman::with(['member.user', 'details' => fn ($q) => $q->where('status', 'dipinjam'), 'details.eksemplar.buku'])
-                        ->where('status', 'aktif')->find($request->peminjaman)
+                        ->where('status', 'aktif')
+                        ->find($request->peminjaman)
                     : null,
                 'detail' => $request->lihat
                     ? Pengembalian::with(['peminjaman.member.user', 'petugas', 'details.denda', 'details.detailPeminjaman.eksemplar.buku'])->find($request->lihat)
@@ -71,14 +90,20 @@ class TransaksiController extends Controller
                 'rows' => Denda::with('detailPengembalian.pengembalian.peminjaman.member.user', 'detailPengembalian.detailPeminjaman.eksemplar.buku')
                     ->when($request->status, fn ($q, $s) => $q->where('status_pembayaran', $s))
                     ->when($request->anggota, fn ($q, $m) => $q->whereHas('detailPengembalian.pengembalian.peminjaman', fn ($p) => $p->where('id_member', $m)))
-                    ->orderByDesc('id')->paginate(15)->withQueryString(),
-                'anggota' => Member::with('user')->whereHas('peminjaman.details.detailPengembalian.denda')->get()->sortBy('user.nama')->values(),
+                    ->orderByDesc('id')
+                    ->paginate(15)
+                    ->withQueryString(),
+                'anggota' => Member::with('user')
+                    ->whereHas('peminjaman.details.detailPengembalian.denda')
+                    ->get()
+                    ->sortBy(fn ($m) => $m->user?->nama ?? '')
+                    ->values(),
                 'belumN'     => $belum->count(),
                 'belumTotal' => $belum->sum(fn ($d) => $d->sisa),
             ];
         }
 
-        return view('transaksi', $data);
+        return view('transaksi.index', $data);
     }
 
     /* ---------- Peminjaman (keranjang: banyak eksemplar sekali pinjam) ---------- */
@@ -92,15 +117,14 @@ class TransaksiController extends Controller
             'eksemplar'       => ['required', 'array', 'min:1'],
             'eksemplar.*'     => ['integer', 'distinct', 'exists:eksemplar_buku,id'],
         ], [
-            'eksemplar.required'          => 'Keranjang masih kosong. Tambahkan minimal satu buku.',
-            'tgl_pinjam.after_or_equal'   => 'Tanggal mulai tidak boleh sebelum hari ini.',
-            'tgl_jatuh_tempo.after'       => 'Tanggal selesai harus setelah tanggal mulai.',
+            'eksemplar.required'        => 'Keranjang masih kosong. Tambahkan minimal satu buku.',
+            'tgl_pinjam.after_or_equal' => 'Tanggal mulai tidak boleh sebelum hari ini.',
+            'tgl_jatuh_tempo.after'     => 'Tanggal selesai harus setelah tanggal mulai.',
         ]);
 
         $mulai = Carbon::parse($request->tgl_pinjam)->startOfDay();
         $selesai = Carbon::parse($request->tgl_jatuh_tempo)->startOfDay();
 
-        // GANTI bagian if di bawah ini dengan kode yang kamu sorot:
         $maksHari = (int) config('perpus.maks_pinjam_hari', 60);
         if ($mulai->diffInDays($selesai) > $maksHari) {
             throw ValidationException::withMessages([
@@ -113,21 +137,23 @@ class TransaksiController extends Controller
         $pinjam = DB::transaction(function () use ($request, $ids, $mulai, $selesai) {
             $member = Member::lockForUpdate()->findOrFail($request->id_member);
 
-            // Aturan 1: limit peminjaman anggota
             $sedang = $member->jumlahSedangDipinjam();
             if ($sedang + $ids->count() > $member->limit_pinjam_buku) {
                 throw ValidationException::withMessages(['eksemplar' => sprintf(
                     'Melebihi limit: anggota sedang meminjam %d, mengajukan %d, limit %d.',
-                    $sedang, $ids->count(), $member->limit_pinjam_buku
+                    $sedang,
+                    $ids->count(),
+                    $member->limit_pinjam_buku
                 )]);
             }
 
-            // Aturan 2: eksemplar harus Tersedia & kondisi Bagus (dicek ulang karena bisa berubah sejak form dibuka)
             $eksemplar = Eksemplar::with('buku')->lockForUpdate()->whereIn('id', $ids)->get();
             $salah = $eksemplar->filter(fn ($e) => $e->status !== 'Tersedia' || $e->kondisi !== 'Bagus')
                 ->map(fn ($e) => "{$e->buku->judul} ({$e->kode_barcode}, {$e->status}/{$e->kondisi})");
             if ($salah->isNotEmpty()) {
-                throw ValidationException::withMessages(['eksemplar' => 'Eksemplar ini tidak lagi tersedia, keluarkan dari keranjang: '.$salah->implode('; ')]);
+                throw ValidationException::withMessages([
+                    'eksemplar' => 'Eksemplar ini tidak lagi tersedia, keluarkan dari keranjang: '.$salah->implode('; '),
+                ]);
             }
 
             $pinjam = Peminjaman::create([
@@ -140,9 +166,14 @@ class TransaksiController extends Controller
             ]);
 
             foreach ($eksemplar as $e) {
-                DetailPeminjaman::create(['id_peminjaman' => $pinjam->id, 'id_eksemplar' => $e->id, 'status' => 'dipinjam']);
+                DetailPeminjaman::create([
+                    'id_peminjaman' => $pinjam->id,
+                    'id_eksemplar'  => $e->id,
+                    'status'        => 'dipinjam',
+                ]);
                 $e->update(['status' => 'Dipinjam']);
             }
+
             Book::whereIn('id', $eksemplar->pluck('id_buku')->unique())->get()->each->sinkronStok();
 
             return $pinjam;
@@ -179,7 +210,7 @@ class TransaksiController extends Controller
                 'waktu_pengembalian' => now(),
             ]);
 
-            $hariTerlambat = (int) max(0, $pinjam->tgl_jatuh_tempo->copy()->startOfDay()->diffInDays(now()->startOfDay(), false));
+            $hariTerlambat = (int) max(0, round($pinjam->tgl_jatuh_tempo->copy()->startOfDay()->diffInDays(now()->startOfDay(), false)));
 
             foreach ($details as $d) {
                 $in = $request->item[$d->id];
@@ -191,26 +222,23 @@ class TransaksiController extends Controller
                 ]);
                 $d->update(['status' => 'dikembalikan']);
 
-                // Kondisi & status eksemplar sesudah dikembalikan
                 match ($in['status']) {
                     'Dikembalikan Bagus' => $d->eksemplar->update(['kondisi' => 'Bagus', 'status' => 'Tersedia']),
                     'Dikembalikan Rusak' => $d->eksemplar->update(['kondisi' => 'Rusak', 'status' => 'Perawatan']),
                     'Dinyatakan Hilang'  => $d->eksemplar->update(['kondisi' => 'Hilang', 'status' => 'Hilang']),
                 };
 
-                // Denda otomatis (rumus yang sama dipakai untuk pratinjau di halaman)
                 if ($hariTerlambat > 0 && $in['status'] !== 'Dinyatakan Hilang') {
-                    $this->buatDenda($dp, 'Terlambat', $hariTerlambat * config('perpus.denda_terlambat_per_hari'), "Terlambat $hariTerlambat hari");
+                    $this->buatDenda($dp, 'Terlambat', $hariTerlambat * (int) config('perpus.denda_terlambat_per_hari', 0), "Terlambat $hariTerlambat hari");
                 }
                 if ($in['status'] === 'Dikembalikan Rusak') {
-                    $this->buatDenda($dp, 'Rusak', config('perpus.denda_rusak'), $in['catatan'] ?? 'Buku rusak');
+                    $this->buatDenda($dp, 'Rusak', (int) config('perpus.denda_rusak', 0), $in['catatan'] ?? 'Buku rusak');
                 }
                 if ($in['status'] === 'Dinyatakan Hilang') {
-                    $this->buatDenda($dp, 'Hilang', config('perpus.denda_hilang'), $in['catatan'] ?? 'Buku hilang');
+                    $this->buatDenda($dp, 'Hilang', (int) config('perpus.denda_hilang', 0), $in['catatan'] ?? 'Buku hilang');
                 }
             }
 
-            // Selesai bila semua item sudah kembali
             if (! $pinjam->details()->where('status', 'dipinjam')->exists()) {
                 $pinjam->update(['status' => 'selesai', 'tgl_kembali' => now()->toDateString()]);
             }
@@ -237,7 +265,6 @@ class TransaksiController extends Controller
 
     /* ---------- Denda ---------- */
 
-    /** Lunasi beberapa denda sekaligus (dicentang di tabel). */
     public function bayarDendaBanyak(Request $request)
     {
         $request->validate([
@@ -246,9 +273,17 @@ class TransaksiController extends Controller
         ], ['ids.required' => 'Pilih minimal satu denda yang dibayar.']);
 
         $n = DB::transaction(function () use ($request) {
-            $rows = Denda::whereIn('id', $request->ids)->where('status_pembayaran', '!=', 'Lunas')->lockForUpdate()->get();
+            $rows = Denda::whereIn('id', $request->ids)
+                ->where('status_pembayaran', '!=', 'Lunas')
+                ->lockForUpdate()
+                ->get();
+
             foreach ($rows as $d) {
-                $d->update(['jumlah_dibayar' => $d->jumlah_denda, 'status_pembayaran' => 'Lunas', 'tgl_pembayaran' => now()]);
+                $d->update([
+                    'jumlah_dibayar'    => $d->jumlah_denda,
+                    'status_pembayaran' => 'Lunas',
+                    'tgl_pembayaran'    => now(),
+                ]);
             }
 
             return $rows->count();
@@ -257,21 +292,26 @@ class TransaksiController extends Controller
         return redirect()->route('transaksi', ['tab' => 'denda'])->with('ok', "$n denda dilunasi.");
     }
 
-    /** Bayar sebagian (cicilan) untuk satu denda. */
     public function bayarDenda(Request $request, Denda $denda)
     {
         $request->validate(['jumlah' => ['required', 'numeric', 'min:1']]);
 
-        if ($request->jumlah > $denda->sisa) {
-            return back()->withErrors(['jumlah' => 'Pembayaran melebihi sisa denda (Rp '.number_format($denda->sisa, 0, ',', '.').').']);
-        }
+        DB::transaction(function () use ($request, $denda) {
+            $locked = Denda::lockForUpdate()->findOrFail($denda->id);
 
-        $dibayar = (float) $denda->jumlah_dibayar + (float) $request->jumlah;
-        $denda->update([
-            'jumlah_dibayar'    => $dibayar,
-            'status_pembayaran' => $dibayar >= (float) $denda->jumlah_denda ? 'Lunas' : 'Sebagian',
-            'tgl_pembayaran'    => now(),
-        ]);
+            if ((float) $request->jumlah > (float) $locked->sisa) {
+                throw ValidationException::withMessages([
+                    'jumlah' => 'Pembayaran melebihi sisa denda (Rp '.number_format($locked->sisa, 0, ',', '.').').',
+                ]);
+            }
+
+            $dibayar = (float) $locked->jumlah_dibayar + (float) $request->jumlah;
+            $locked->update([
+                'jumlah_dibayar'    => $dibayar,
+                'status_pembayaran' => $dibayar >= (float) $locked->jumlah_denda ? 'Lunas' : 'Sebagian',
+                'tgl_pembayaran'    => now(),
+            ]);
+        });
 
         return redirect()->route('transaksi', ['tab' => 'denda'])->with('ok', 'Pembayaran denda dicatat.');
     }
