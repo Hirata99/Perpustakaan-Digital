@@ -43,26 +43,32 @@ class KoleksiController extends Controller
             $data += [
                 'books' => Book::with(['publisher', 'authors', 'categories'])
                     ->when($request->q, fn ($q, $s) => $q->where(fn ($w) => $w->where('judul', 'like', "%$s%")->orWhere('isbn', 'like', "%$s%")))
-                    ->orderBy('judul')->paginate(10)->withQueryString(),
+                    ->orderBy('judul')
+                    ->paginate(10)
+                    ->withQueryString(),
                 'edit'       => $request->edit ? Book::with(['authors', 'categories'])->findOrFail($request->edit) : new Book(),
                 'publishers' => Publisher::orderBy('nama_penerbit')->get(),
                 'authors'    => Author::orderBy('nama_penulis')->get(),
                 'categories' => Category::orderBy('nama_kategori')->get(),
             ];
         } elseif ($tab === 'eksemplar') {
-            $books = Book::with('publisher')->orderBy('judul')->orderBy('tahun_terbit')
+            $books = Book::with('publisher')
+                ->orderBy('judul')
+                ->orderBy('tahun_terbit')
                 ->get(['id', 'judul', 'isbn', 'tahun_terbit', 'edisi', 'publisher_id']);
-            $peta = $this->petaPrefix();          // satu query untuk semua buku
-            $terakhir = $this->nomorTerakhir();   // satu query untuk semua buku
+            $peta = $this->petaPrefix();
+            $terakhir = $this->nomorTerakhir();
 
             $data += [
-                'rows' => Eksemplar::with(['buku', 'rak'])->withCount('detailPeminjaman as riwayat')
+                'rows' => Eksemplar::with(['buku', 'rak'])
+                    ->withCount('detailPeminjaman as riwayat')
                     ->when($request->q, fn ($q, $s) => $q->where(fn ($w) => $w->where('kode_barcode', 'like', "%$s%")
                         ->orWhereHas('buku', fn ($b) => $b->where('judul', 'like', "%$s%")->orWhere('isbn', 'like', "%$s%"))))
-                    ->orderByDesc('id')->paginate(15)->withQueryString(),
-                'books' => $books,
-                'raks'  => Rak::orderBy('kode_rak')->get(),
-                // Untuk form tambah eksemplar: label pembeda, awalan barcode, dan nomor berikutnya tiap buku
+                    ->orderByDesc('id')
+                    ->paginate(15)
+                    ->withQueryString(),
+                'books'        => $books,
+                'raks'         => Rak::orderBy('kode_rak')->get(),
                 'labelBuku'    => $books->mapWithKeys(fn ($b) => [$b->id => $this->labelBuku($b)])->all(),
                 'prefixBuku'   => $books->mapWithKeys(fn ($b) => [$b->id => PrefixBarcode::untukBuku($b->id, $b->judul, (string) $b->isbn, $peta)])->all(),
                 'nomorBerikut' => $books->mapWithKeys(fn ($b) => [$b->id => ($terakhir[$b->id] ?? 0) + 1])->all(),
@@ -74,7 +80,7 @@ class KoleksiController extends Controller
             ];
         }
 
-        return view('koleksi', $data);
+        return view('koleksi.index', $data);
     }
 
     public function store(Request $request, string $tab)
@@ -100,7 +106,6 @@ class KoleksiController extends Controller
 
     /* ---------- Eksemplar: ubah & hapus banyak sekaligus ---------- */
 
-    /** Ubah rak / kondisi / status beberapa eksemplar yang dicentang. Isian kosong = tidak diubah. */
     public function ubahMassal(Request $request)
     {
         $request->validate([
@@ -108,7 +113,6 @@ class KoleksiController extends Controller
             'ids.*'   => ['integer', 'exists:eksemplar_buku,id'],
             'id_rak'  => ['nullable', 'exists:rak_buku,id'],
             'kondisi' => ['nullable', 'in:Bagus,Rusak,Hilang'],
-            // "Dipinjam" hanya boleh diatur lewat transaksi peminjaman
             'status'  => ['nullable', 'in:Tersedia,Perawatan'],
         ], ['ids.required' => 'Pilih minimal satu eksemplar.']);
 
@@ -125,7 +129,6 @@ class KoleksiController extends Controller
 
             foreach ($rows as $e) {
                 $p = $perubahan;
-                // Yang sedang dipinjam: rak & kondisi boleh diubah, status TIDAK (agar tidak terpinjam dua kali)
                 if ($e->status === 'Dipinjam' && isset($p['status'])) {
                     unset($p['status']);
                     $statusDilewati[] = $e->kode_barcode;
@@ -135,6 +138,7 @@ class KoleksiController extends Controller
                     $diubah++;
                 }
             }
+
             Book::whereIn('id', $rows->pluck('id_buku')->unique())->get()->each->sinkronStok();
         });
 
@@ -143,13 +147,14 @@ class KoleksiController extends Controller
             : '';
 
         if ($diubah === 0) {
-            throw ValidationException::withMessages(['ids' => 'Tidak ada yang diubah.'.$dilewatiTeks.' Eksemplar yang sedang dipinjam hanya bisa diubah rak atau kondisinya.']);
+            throw ValidationException::withMessages([
+                'ids' => 'Tidak ada yang diubah.'.$dilewatiTeks.' Eksemplar yang sedang dipinjam hanya bisa diubah rak atau kondisinya.',
+            ]);
         }
 
         return back()->with('ok', "$diubah dari ".count($request->ids).' eksemplar diperbarui.'.$dilewatiTeks);
     }
 
-    /** Hapus beberapa eksemplar yang dicentang. Yang sedang dipinjam atau pernah dipinjam dilewati (dengan alasannya). */
     public function hapusMassal(Request $request)
     {
         $request->validate([
@@ -160,6 +165,7 @@ class KoleksiController extends Controller
         $rows = Eksemplar::whereIn('id', $request->ids)->get();
         $berhasil = 0;
         $dilewati = [];
+        $bukuTerdampak = [];
 
         foreach ($rows as $e) {
             if ($e->status === 'Dipinjam') {
@@ -168,14 +174,18 @@ class KoleksiController extends Controller
                 continue;
             }
             try {
+                $idBuku = $e->id_buku;
                 $e->delete();
                 $berhasil++;
+                $bukuTerdampak[$idBuku] = true;
             } catch (QueryException $ex) {
-                // FK RESTRICT dari detail_peminjaman: eksemplar pernah dipinjam
                 $dilewati[] = "{$e->kode_barcode} (pernah dipinjam)";
             }
         }
-        Book::whereIn('id', $rows->pluck('id_buku')->unique())->get()->each->sinkronStok();
+
+        if ($bukuTerdampak) {
+            Book::whereIn('id', array_keys($bukuTerdampak))->get()->each->sinkronStok();
+        }
 
         $tambahan = $dilewati
             ? ' Dilewati '.count($dilewati).': '.$this->ringkas($dilewati).'. Eksemplar yang pernah dipinjam tidak bisa dihapus; ubah status/kondisinya (mis. Perawatan atau Hilang) agar tidak dipinjam lagi.'
@@ -188,7 +198,6 @@ class KoleksiController extends Controller
         return back()->with('ok', "$berhasil dari ".count($request->ids).' eksemplar dihapus.'.$tambahan);
     }
 
-    /** Daftar pendek untuk pesan: 8 pertama, sisanya "dan N lainnya". */
     private function ringkas(array $daftar): string
     {
         $teks = implode(', ', array_slice($daftar, 0, 8));
@@ -196,28 +205,33 @@ class KoleksiController extends Controller
         return count($daftar) > 8 ? $teks.' dan '.(count($daftar) - 8).' lainnya' : $teks;
     }
 
-    /** Nomor urut terbesar tiap buku: [id_buku => nomor] dari angka paling belakang barcode (satu query). */
     private function nomorTerakhir(): array
     {
         return Eksemplar::selectRaw('id_buku, MAX(CAST(REGEXP_SUBSTR(kode_barcode, \'[0-9]+$\') AS UNSIGNED)) as terakhir')
-            ->groupBy('id_buku')->pluck('terakhir', 'id_buku')->map(fn ($v) => (int) $v)->all();
+            ->groupBy('id_buku')
+            ->pluck('terakhir', 'id_buku')
+            ->map(fn ($v) => (int) $v)
+            ->all();
     }
 
-    /** Teks pilihan buku dengan pembeda untuk judul yang sama: edisi, tahun, penerbit, dan ISBN. */
     private function labelBuku(Book $b): string
     {
-        $rincian = array_filter([$b->edisi, $b->tahun_terbit, $b->publisher?->nama_penerbit, $b->isbn ? 'ISBN '.$b->isbn : null],
-            fn ($v) => $v !== null && $v !== '');
+        $rincian = array_filter(
+            [$b->edisi, $b->tahun_terbit, $b->publisher?->nama_penerbit, $b->isbn ? 'ISBN '.$b->isbn : null],
+            fn ($v) => $v !== null && $v !== ''
+        );
 
         return $b->judul.($rincian ? ' — '.implode(' · ', $rincian) : '');
     }
 
-    /** Awalan barcode yang sudah terpakai: [AWALAN_BESAR => [id_buku, ...]] (satu query). */
     private function petaPrefix(): array
     {
         return Eksemplar::selectRaw('id_buku, UPPER(REGEXP_REPLACE(kode_barcode, \'[0-9]+$\', \'\')) as pre')
-            ->groupBy('id_buku', 'pre')->get()
-            ->groupBy('pre')->map(fn ($g) => $g->pluck('id_buku')->map(fn ($i) => (int) $i)->all())->all();
+            ->groupBy('id_buku', 'pre')
+            ->get()
+            ->groupBy('pre')
+            ->map(fn ($g) => $g->pluck('id_buku')->map(fn ($i) => (int) $i)->all())
+            ->all();
     }
 
     private function simpan(Request $request, string $tab, ?int $id): string
@@ -233,7 +247,7 @@ class KoleksiController extends Controller
     {
         switch ($tab) {
             case 'buku':
-                Book::findOrFail($id)->delete(); // soft delete
+                Book::findOrFail($id)->delete();
 
                 return 'Buku dihapus.';
             case 'eksemplar':
@@ -243,16 +257,17 @@ class KoleksiController extends Controller
                 }
                 try {
                     $e->delete();
-                } catch (\Illuminate\Database\QueryException $ex) {
-                    // FK RESTRICT dari detail_peminjaman: eksemplar sudah punya riwayat
+                } catch (QueryException $ex) {
                     throw ValidationException::withMessages(['hapus' => 'Eksemplar punya riwayat peminjaman, ubah statusnya saja.']);
                 }
-                $e->buku->sinkronStok();
+                $e->buku?->sinkronStok();
 
                 return 'Eksemplar dihapus.';
-            default: // ebook
+            default:
                 $e = Ebook::findOrFail($id);
-                Storage::disk('public')->delete($e->file_ebook);
+                if ($e->file_ebook) {
+                    Storage::disk('public')->delete($e->file_ebook);
+                }
                 $e->delete();
 
                 return 'E-book dihapus.';
@@ -309,7 +324,6 @@ class KoleksiController extends Controller
 
     private function simpanEksemplar(Request $request, ?int $id): string
     {
-        // Ubah satu eksemplar
         if ($id) {
             $e = Eksemplar::findOrFail($id);
             $e->update($request->validate([
@@ -317,12 +331,11 @@ class KoleksiController extends Controller
                 'kondisi' => ['required', 'in:Bagus,Rusak,Hilang'],
                 'status'  => ['required', 'in:Tersedia,Dipinjam,Perawatan'],
             ]));
-            $e->buku->sinkronStok();
+            $e->buku?->sinkronStok();
 
             return 'Eksemplar diperbarui.';
         }
 
-        // Tambah banyak sekaligus (bulk insert)
         $data = $request->validate([
             'id_buku'        => ['required', 'exists:books,id'],
             'id_rak'         => ['required', 'exists:rak_buku,id'],
@@ -335,7 +348,6 @@ class KoleksiController extends Controller
         $manual = preg_split('/[\s,;]+/', trim((string) ($data['barcode_manual'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
 
         if ($manual) {
-            // Mode daftar barcode: tempel barcode sendiri (satu per baris)
             if (count($manual) > 500) {
                 throw ValidationException::withMessages(['barcode_manual' => 'Maksimal 500 barcode sekali input.']);
             }
@@ -349,14 +361,15 @@ class KoleksiController extends Controller
             }
             $codes = $manual;
         } else {
-            // Mode otomatis: INISIAL-KODE-NOMOR, mis. MPE-K7Q-0001 (nomor per buku, lanjut dari yang terbesar)
             if (empty($data['jumlah'])) {
                 throw ValidationException::withMessages(['jumlah' => 'Isi jumlah salinan, atau tempel daftar barcode.']);
             }
             $buku = Book::findOrFail($data['id_buku']);
             $prefix = PrefixBarcode::untukBuku($buku->id, $buku->judul, (string) $buku->isbn, $this->petaPrefix());
-            $terakhir = (int) (Eksemplar::where('id_buku', $buku->id)->pluck('kode_barcode')
-                ->map(fn ($k) => preg_match('/(\d+)$/', $k, $m) ? (int) $m[1] : 0)->max() ?? 0);
+            $terakhir = (int) (Eksemplar::where('id_buku', $buku->id)
+                ->pluck('kode_barcode')
+                ->map(fn ($k) => preg_match('/(\d+)$/', $k, $m) ? (int) $m[1] : 0)
+                ->max() ?? 0);
 
             $codes = [];
             for ($i = 1; $i <= (int) $data['jumlah']; $i++) {
@@ -368,7 +381,6 @@ class KoleksiController extends Controller
             }
         }
 
-        // Satu query INSERT untuk semua baris
         DB::transaction(function () use ($data, $codes) {
             Eksemplar::insert(array_map(fn ($kode) => [
                 'id_buku'      => $data['id_buku'],
@@ -378,6 +390,7 @@ class KoleksiController extends Controller
                 'status'       => $data['status'],
             ], $codes));
         });
+
         Book::findOrFail($data['id_buku'])->sinkronStok();
 
         $n = count($codes);
@@ -391,7 +404,7 @@ class KoleksiController extends Controller
 
     private function simpanEbook(Request $request, ?int $id): string
     {
-        abort_if($id, 404); // e-book tidak diubah, cukup hapus lalu unggah ulang
+        abort_if($id, 404);
 
         $request->validate([
             'id_buku' => ['required', 'exists:books,id'],
@@ -403,7 +416,7 @@ class KoleksiController extends Controller
             'id_buku'     => $request->id_buku,
             'file_ebook'  => $file->store('ebooks', 'public'),
             'format_file' => strtolower($file->getClientOriginalExtension()),
-            'ukuran_file' => round($file->getSize() / 1048576, 2), // MB
+            'ukuran_file' => round($file->getSize() / 1048576, 2),
         ]);
 
         return 'E-book diunggah.';
