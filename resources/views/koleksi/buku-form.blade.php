@@ -422,6 +422,103 @@
       }
     }
 
+    (function () {
+      var formBuku = document.getElementById('form-buku');
+      if (!formBuku) return;
+
+      var formBerubah = false;
+      var sedangSubmit = false;
+      var tombolSubmit = formBuku.querySelector('button[type="submit"]');
+      var teksAsliTombol = tombolSubmit ? tombolSubmit.textContent : '';
+      var isEdit = @json($edit->exists);
+
+      function kunciTombolSubmit() {
+        sedangSubmit = true;
+        formBerubah = false;
+        if (tombolSubmit) {
+          tombolSubmit.disabled = true;
+          tombolSubmit.textContent = 'Menyimpan...';
+          tombolSubmit.style.opacity = '0.7';
+          tombolSubmit.style.cursor = 'not-allowed';
+        }
+      }
+
+      function bukaKunciTombolSubmit() {
+        sedangSubmit = false;
+        if (tombolSubmit) {
+          tombolSubmit.disabled = false;
+          tombolSubmit.textContent = teksAsliTombol;
+          tombolSubmit.style.opacity = '';
+          tombolSubmit.style.cursor = '';
+        }
+      }
+
+      formBuku.addEventListener('input', function (e) {
+        if (e.target && (e.target.id === 'filter-penulis' || e.target.id === 'filter-kategori')) {
+          return;
+        }
+        formBerubah = true;
+      });
+
+      formBuku.addEventListener('change', function (e) {
+        if (e.target && (e.target.id === 'filter-penulis' || e.target.id === 'filter-kategori')) {
+          return;
+        }
+        formBerubah = true;
+      });
+
+      formBuku.addEventListener('submit', function (e) {
+        if (sedangSubmit) {
+          e.preventDefault();
+          return;
+        }
+
+        // Jika SweetAlert2 tersedia, tahan submit dulu lalu minta konfirmasi
+        if (typeof Swal !== 'undefined') {
+          e.preventDefault();
+
+          var judulInput = document.getElementById('bk-judul');
+          var judulBuku = judulInput ? judulInput.value.trim() : '';
+
+          Swal.fire({
+            title: isEdit ? 'Simpan perubahan buku?' : 'Simpan buku baru?',
+            html: judulBuku
+              ? 'Data buku <strong>' + judulBuku.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</strong> akan disimpan ke koleksi.'
+              : 'Pastikan seluruh data buku sudah benar sebelum disimpan.',
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: isEdit ? 'Ya, perbarui' : 'Ya, simpan',
+            cancelButtonText: 'Batal',
+            reverseButtons: true,
+            focusCancel: true
+          }).then(function (result) {
+            if (result.isConfirmed) {
+              kunciTombolSubmit();
+              formBuku.submit();
+            }
+          });
+
+          return;
+        }
+
+        // Fallback jika SweetAlert2 belum termuat
+        kunciTombolSubmit();
+      });
+
+      window.addEventListener('pageshow', function (e) {
+        if (e.persisted) {
+          bukaKunciTombolSubmit();
+        }
+      });
+
+      window.addEventListener('beforeunload', function (e) {
+        if (formBerubah && !sedangSubmit) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
+    })();
+
     function filterChecklist(inputEl, listId) {
       var list = document.getElementById(listId);
       if (!list) return;
