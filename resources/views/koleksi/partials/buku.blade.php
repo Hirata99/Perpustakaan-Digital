@@ -64,6 +64,7 @@
                 </span>
               </td>
               <td class="acts">
+                <a class="btn sm sec" href="{{ route('koleksi.buku.eksemplar', $b->id) }}">Lihat Eksemplar</a>
                 <a class="btn sm sec" href="{{ route('koleksi.buku.edit', $b->id) }}">Ubah</a>
                 <form
                   method="post"

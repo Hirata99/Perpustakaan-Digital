@@ -41,18 +41,28 @@ Route::middleware('auth')->group(function () {
         Route::put('/pengguna/anggota/{member}', [PenggunaController::class, 'updateAnggota'])->name('pengguna.anggota.update');
         Route::delete('/pengguna/anggota/{member}', [PenggunaController::class, 'destroyAnggota'])->name('pengguna.anggota.destroy');
 
-        // Koleksi: buku, eksemplar, e-book
+        // Koleksi: buku, eksemplar per buku, e-book
         Route::get('/koleksi', [KoleksiController::class, 'index'])->name('koleksi');
         Route::get('/koleksi/buku/tambah', [KoleksiController::class, 'createBuku'])->name('koleksi.buku.create');
         Route::get('/koleksi/buku/{id}/ubah', [KoleksiController::class, 'editBuku'])->whereNumber('id')->name('koleksi.buku.edit');
-        Route::post('/koleksi/eksemplar/ubah-massal', [KoleksiController::class, 'ubahMassal'])->name('koleksi.eksemplar.ubah-massal');
-        Route::post('/koleksi/eksemplar/hapus-massal', [KoleksiController::class, 'hapusMassal'])->name('koleksi.eksemplar.hapus-massal');
-        Route::prefix('/koleksi/{tab}')->whereIn('tab', ['buku', 'eksemplar', 'ebook'])->group(function () {
+
+        // Eksemplar khusus per buku
+        Route::get('/koleksi/buku/{book}/eksemplar', [KoleksiController::class, 'eksemplarBuku'])
+            ->whereNumber('book')
+            ->name('koleksi.buku.eksemplar');
+        Route::post('/koleksi/buku/{book}/eksemplar', [KoleksiController::class, 'storeEksemplarBuku'])
+            ->whereNumber('book')
+            ->name('koleksi.buku.eksemplar.store');
+        Route::delete('/koleksi/buku/{book}/eksemplar/{eksemplar}', [KoleksiController::class, 'destroyEksemplarBuku'])
+            ->whereNumber(['book', 'eksemplar'])
+            ->name('koleksi.buku.eksemplar.destroy');
+
+        Route::prefix('/koleksi/{tab}')->whereIn('tab', ['buku', 'ebook'])->group(function () {
             Route::post('/', [KoleksiController::class, 'store'])->name('koleksi.store');
             Route::put('/{id}', [KoleksiController::class, 'update'])->whereNumber('id')->name('koleksi.update');
             Route::delete('/{id}', [KoleksiController::class, 'destroy'])->whereNumber('id')->name('koleksi.destroy');
         });
-        
+
         // Transaksi: peminjaman, pengembalian, denda
         Route::controller(TransaksiController::class)->prefix('transaksi')->group(function () {
             Route::get('/', 'index')->name('transaksi');

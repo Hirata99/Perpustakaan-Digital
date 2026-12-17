@@ -488,24 +488,40 @@ class KoleksiController extends Controller
         return view('koleksi.buku-form', $this->dataFormBuku($book));
     }
 
-    /* ---------- Eksemplar ---------- */
 
-    private function simpanEksemplar(Request $request, ?int $id): string
+   /* ---------- Eksemplar per Buku ---------- */
+
+    public function eksemplarBuku(Request $request, Book $book)
     {
-        if ($id) {
-            $e = Eksemplar::findOrFail($id);
-            $e->update($request->validate([
-                'id_rak'  => ['required', 'exists:rak_buku,id'],
-                'kondisi' => ['required', 'in:Bagus,Rusak,Hilang'],
-                'status'  => ['required', 'in:Tersedia,Dipinjam,Perawatan'],
-            ]));
-            $e->buku?->sinkronStok();
+        $book->loadMissing(['publisher', 'authors', 'categories']);
 
-            return 'Eksemplar diperbarui.';
-        }
+        $peta = $this->petaPrefix();
+        $prefix = PrefixBarcode::untukBuku($book->id, $book->judul, (string) $book->isbn, $peta);
+        $terakhir = (int) (Eksemplar::where('id_buku', $book->id)
+            ->pluck('kode_barcode')
+            ->map(fn ($k) => preg_match('/(\d+)$/', $k, $m) ? (int) $m[1] : 0)
+            ->max() ?? 0);
 
+        $rows = Eksemplar::with('rak')
+            ->withCount('detailPeminjaman as riwayat')
+            ->where('id_buku', $book->id)
+            ->when($request->q, fn ($q, $s) => $q->where('kode_barcode', 'like', "%{$s}%"))
+            ->orderByDesc('id')
+            ->paginate(15)
+            ->withQueryString();
+
+        return view('koleksi.buku-eksemplar', [
+            'book'         => $book,
+            'rows'         => $rows,
+            'raks'         => Rak::orderBy('kode_rak')->get(),
+            'prefixBuku'   => $prefix,
+            'nomorBerikut' => $terakhir + 1,
+        ]);
+    }
+
+    public function storeEksemplarBuku(Request $request, Book $book)
+    {
         $data = $request->validate([
-            'id_buku'        => ['required', 'exists:books,id'],
             'id_rak'         => ['required', 'exists:rak_buku,id'],
             'kondisi'        => ['required', 'in:Bagus,Rusak,Hilang'],
             'status'         => ['required', 'in:Tersedia,Dipinjam,Perawatan'],
@@ -521,20 +537,19 @@ class KoleksiController extends Controller
             }
             $dobel = array_keys(array_filter(array_count_values($manual), fn ($n) => $n > 1));
             if ($dobel) {
-                throw ValidationException::withMessages(['barcode_manual' => 'Barcode dobel di daftar: '.implode(', ', $dobel)]);
+                throw ValidationException::withMessages(['barcode_manual' => 'Barcode dobel di daftar: ' . implode(', ', $dobel)]);
             }
             $ada = Eksemplar::whereIn('kode_barcode', $manual)->pluck('kode_barcode')->all();
             if ($ada) {
-                throw ValidationException::withMessages(['barcode_manual' => 'Barcode sudah terdaftar: '.implode(', ', $ada)]);
+                throw ValidationException::withMessages(['barcode_manual' => 'Barcode sudah terdaftar: ' . implode(', ', $ada)]);
             }
             $codes = $manual;
         } else {
             if (empty($data['jumlah'])) {
                 throw ValidationException::withMessages(['jumlah' => 'Isi jumlah salinan, atau tempel daftar barcode.']);
             }
-            $buku = Book::findOrFail($data['id_buku']);
-            $prefix = PrefixBarcode::untukBuku($buku->id, $buku->judul, (string) $buku->isbn, $this->petaPrefix());
-            $terakhir = (int) (Eksemplar::where('id_buku', $buku->id)
+            $prefix = PrefixBarcode::untukBuku($book->id, $book->judul, (string) $book->isbn, $this->petaPrefix());
+            $terakhir = (int) (Eksemplar::where('id_buku', $book->id)
                 ->pluck('kode_barcode')
                 ->map(fn ($k) => preg_match('/(\d+)$/', $k, $m) ? (int) $m[1] : 0)
                 ->max() ?? 0);
@@ -545,13 +560,13 @@ class KoleksiController extends Controller
             }
             $ada = Eksemplar::whereIn('kode_barcode', $codes)->pluck('kode_barcode')->all();
             if ($ada) {
-                throw ValidationException::withMessages(['jumlah' => 'Barcode sudah terdaftar: '.implode(', ', $ada)]);
+                throw ValidationException::withMessages(['jumlah' => 'Barcode sudah terdaftar: ' . implode(', ', $ada)]);
             }
         }
 
-        DB::transaction(function () use ($data, $codes) {
+        DB::transaction(function () use ($book, $data, $codes) {
             Eksemplar::insert(array_map(fn ($kode) => [
-                'id_buku'      => $data['id_buku'],
+                'id_buku'      => $book->id,
                 'id_rak'       => $data['id_rak'],
                 'kode_barcode' => $kode,
                 'kondisi'      => $data['kondisi'],
@@ -559,14 +574,58 @@ class KoleksiController extends Controller
             ], $codes));
         });
 
-        Book::findOrFail($data['id_buku'])->sinkronStok();
+        $book->sinkronStok();
 
         $n = count($codes);
-
-        return $n === 1
+        $pesan = $n === 1
             ? "Eksemplar {$codes[0]} ditambahkan."
-            : "$n eksemplar ditambahkan ({$codes[0]} s.d. ".end($codes).').';
+            : "{$n} eksemplar ditambahkan ({$codes[0]} s.d. " . end($codes) . ').';
+
+        return redirect()
+            ->route('koleksi.buku.eksemplar', $book->id)
+            ->with('ok', $pesan);
     }
+
+    public function updateEksemplarBuku(Request $request, Book $book, Eksemplar $eksemplar)
+    {
+        abort_unless((int) $eksemplar->id_buku === (int) $book->id, 404);
+
+        $validated = $request->validate([
+            'id_rak'  => ['required', 'exists:rak_buku,id'],
+            'kondisi' => ['required', 'in:Bagus,Rusak,Hilang'],
+            'status'  => ['required', 'in:Tersedia,Dipinjam,Perawatan'],
+        ]);
+
+        DB::transaction(function () use ($eksemplar, $validated, $book) {
+            $eksemplar->update($validated);
+            $book->sinkronStok();
+        });
+
+        return redirect()
+            ->route('koleksi.buku.eksemplar', $book->id)
+            ->with('ok', "Eksemplar {$eksemplar->kode_barcode} diperbarui.");
+    }
+
+    public function destroyEksemplarBuku(Book $book, Eksemplar $eksemplar)
+    {
+        abort_unless((int) $eksemplar->id_buku === (int) $book->id, 404);
+
+        if ($eksemplar->status === 'Dipinjam' || $eksemplar->detailPeminjaman()->exists()) {
+            return redirect()
+                ->route('koleksi.buku.eksemplar', $book->id)
+                ->withErrors(['eksemplar' => "Eksemplar {$eksemplar->kode_barcode} tidak bisa dihapus karena sedang dipinjam atau memiliki riwayat transaksi."]);
+        }
+
+        DB::transaction(function () use ($eksemplar, $book) {
+            $eksemplar->delete();
+            $book->sinkronStok();
+        });
+
+        return redirect()
+            ->route('koleksi.buku.eksemplar', $book->id)
+            ->with('ok', "Eksemplar {$eksemplar->kode_barcode} berhasil dihapus.");
+    }
+
 
     /* ---------- E-book ---------- */
 

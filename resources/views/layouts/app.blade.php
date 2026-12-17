@@ -983,6 +983,16 @@
 </head>
 
 <body>
+    <style>
+        .flash.flash-auto-hide {
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        .flash.flash-auto-hide.is-hiding {
+            opacity: 0 !important;
+            transform: translateY(-4px);
+            pointer-events: none;
+        }
+    </style>
     @php
         $u = auth()->user();
         $role = $u->role->role;
@@ -1011,12 +1021,6 @@
             ],
             'Koleksi' => [
                 ['Buku', route('koleksi', ['tab' => 'buku']), $tabAktif('koleksi', 'buku', 'buku'), $both],
-                [
-                    'Eksemplar',
-                    route('koleksi', ['tab' => 'eksemplar']),
-                    $tabAktif('koleksi', 'eksemplar', 'buku'),
-                    $both,
-                ],
                 ['E-book', route('koleksi', ['tab' => 'ebook']), $tabAktif('koleksi', 'ebook', 'buku'), $both],
             ],
             'Master' => [
@@ -1155,16 +1159,10 @@
                     type="button" class="btn" id="kf-ya">Ya</button></div>
         </div>
     </dialog>
+
     <main class="wrap">
-        @if (session('ok'))
-            <div class="flash ok">{{ session('ok') }}</div>
-        @endif
-        @if ($errors->any())
-            <div class="flash err">
-                @foreach ($errors->all() as $e)
-                    <div>{{ $e }}</div>
-                @endforeach
-            </div>
+        @if (session('ok') && !request()->routeIs('koleksi.buku.eksemplar'))
+            <div class="flash ok flash-auto-hide">{{ session('ok') }}</div>
         @endif
         @yield('content')
     </main>
@@ -1240,8 +1238,19 @@
         document.querySelectorAll('dialog[data-auto]').forEach(function(d) {
             d.showModal();
         });
+
+        document.querySelectorAll('.flash.flash-auto-hide').forEach(function(el) {
+            setTimeout(function() {
+                el.classList.add('is-hiding');
+                setTimeout(function() {
+                    el.remove();
+                }, 300);
+            }, 1000);
+        });
     </script>
     @stack('scripts')
 </body>
+
+
 
 </html>
