@@ -53,6 +53,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/koleksi/buku/{book}/eksemplar', [KoleksiController::class, 'storeEksemplarBuku'])
             ->whereNumber('book')
             ->name('koleksi.buku.eksemplar.store');
+        Route::put('/koleksi/buku/{book}/eksemplar/{eksemplar}', [KoleksiController::class, 'updateEksemplarBuku'])
+            ->name('koleksi.buku.eksemplar.update');
         Route::delete('/koleksi/buku/{book}/eksemplar/{eksemplar}', [KoleksiController::class, 'destroyEksemplarBuku'])
             ->whereNumber(['book', 'eksemplar'])
             ->name('koleksi.buku.eksemplar.destroy');

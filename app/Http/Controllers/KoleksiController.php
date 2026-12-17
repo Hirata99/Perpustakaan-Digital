@@ -39,8 +39,7 @@ class KoleksiController extends Controller
         $this->cek($tab);
 
         $data = ['tab' => $tab];
-
-        if ($tab === 'buku') {
+            if ($tab === 'buku') {
             $data += [
                 'books' => Book::with(['publisher', 'authors', 'categories'])
                     ->when($request->q, fn ($q, $s) => $q->where(fn ($w) => $w->where('judul', 'like', "%$s%")->orWhere('isbn', 'like', "%$s%")))
@@ -52,6 +51,14 @@ class KoleksiController extends Controller
                 'authors'    => Author::orderBy('nama_penulis')->get(),
                 'categories' => Category::orderBy('nama_kategori')->get(),
             ];
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'html' => view('koleksi.partials.buku-list', [
+                        'books' => $data['books'],
+                    ])->render(),
+                ]);
+            }
         } elseif ($tab === 'eksemplar') {
             $books = Book::with('publisher')
                 ->orderBy('judul')
@@ -586,24 +593,34 @@ class KoleksiController extends Controller
             ->with('ok', $pesan);
     }
 
-    public function updateEksemplarBuku(Request $request, Book $book, Eksemplar $eksemplar)
+    public function updateEksemplarBuku(Request $request, Book $book, Eksemplar$eksemplar)
     {
-        abort_unless((int) $eksemplar->id_buku === (int) $book->id, 404);
+        abort_unless((int) $eksemplar->id_buku === (int)$book->id, 404);
 
         $validated = $request->validate([
-            'id_rak'  => ['required', 'exists:rak_buku,id'],
+            'id_rak'  => ['required', 'integer', 'exists:rak_buku,id'],
             'kondisi' => ['required', 'in:Bagus,Rusak,Hilang'],
             'status'  => ['required', 'in:Tersedia,Dipinjam,Perawatan'],
         ]);
 
-        DB::transaction(function () use ($eksemplar, $validated, $book) {
-            $eksemplar->update($validated);
-            $book->sinkronStok();
-        });
+        if ($eksemplar->status === 'Dipinjam' &&$validated['status'] !== 'Dipinjam') {
+            return back()
+                ->withErrors(['status' => 'Status eksemplar yang sedang dipinjam tidak bisa diubah langsung dari sini.'], 'editEksemplar')
+                ->withInput();
+        }
+
+        $eksemplar->update([
+            'id_rak' => $validated['id_rak'] ?? null,
+            'kondisi' => $validated['kondisi'],
+            'status' => $validated['status'],
+        ]);
+
+        if (method_exists($book, 'sinkronStok')) {$book->sinkronStok();
+        }
 
         return redirect()
             ->route('koleksi.buku.eksemplar', $book->id)
-            ->with('ok', "Eksemplar {$eksemplar->kode_barcode} diperbarui.");
+            ->with('ok', 'Eksemplar ' . $eksemplar->kode_barcode . ' berhasil diperbarui.');
     }
 
     public function destroyEksemplarBuku(Book $book, Eksemplar $eksemplar)
