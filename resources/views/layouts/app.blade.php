@@ -1001,22 +1001,15 @@
 
         // Satu halaman per grup; tiap tab dibuka lewat ?tab=
         $tabAktif = fn($rute, $tab, $default) => request()->routeIs($rute) && request('tab', $default) === $tab;
-        $defPengguna = $role === 'admin' ? 'pengguna' : 'anggota';
 
         // Grup menu: [label grup, [[label item, url, aktif?, peran yang boleh], ...]]
         $groups = [
             'Pengguna' => [
                 [
                     'Pengguna',
-                    route('pengguna', ['tab' => 'pengguna']),
-                    $tabAktif('pengguna', 'pengguna', $defPengguna),
+                    route('pengguna'),
+                    request()->routeIs('pengguna'),
                     ['admin'],
-                ],
-                [
-                    'Anggota',
-                    route('pengguna', ['tab' => 'anggota']),
-                    $tabAktif('pengguna', 'anggota', $defPengguna),
-                    $both,
                 ],
             ],
             'Koleksi' => [
@@ -1250,7 +1243,4 @@
     </script>
     @stack('scripts')
 </body>
-
-
-
 </html>

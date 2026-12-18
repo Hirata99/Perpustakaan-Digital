@@ -35,12 +35,6 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:admin,petugas')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-        // Pengguna: anggota
-        Route::get('/pengguna', [PenggunaController::class, 'index'])->name('pengguna');
-        Route::post('/pengguna/anggota', [PenggunaController::class, 'storeAnggota'])->name('pengguna.anggota.store');
-        Route::put('/pengguna/anggota/{member}', [PenggunaController::class, 'updateAnggota'])->name('pengguna.anggota.update');
-        Route::delete('/pengguna/anggota/{member}', [PenggunaController::class, 'destroyAnggota'])->name('pengguna.anggota.destroy');
-
         // Koleksi: buku, eksemplar per buku, e-book
         Route::get('/koleksi', [KoleksiController::class, 'index'])->name('koleksi');
         Route::get('/koleksi/buku/tambah', [KoleksiController::class, 'createBuku'])->name('koleksi.buku.create');
@@ -84,6 +78,7 @@ Route::middleware('auth')->group(function () {
             Route::delete('/{id}', [MasterController::class, 'destroy'])->whereNumber('id')->name('master.destroy');
         });
 
+        Route::get('/pengguna', [PenggunaController::class, 'index'])->name('pengguna');
         Route::post('/pengguna/user', [PenggunaController::class, 'storeUser'])->name('pengguna.user.store');
         Route::put('/pengguna/user/{user}', [PenggunaController::class, 'updateUser'])->name('pengguna.user.update');
         Route::delete('/pengguna/user/{user}', [PenggunaController::class, 'destroyUser'])->name('pengguna.user.destroy');
